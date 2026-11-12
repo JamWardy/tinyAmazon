@@ -32,7 +32,10 @@ def search(request):
              for id, title, price in rows]
     # A short page is the last; a full one may have more after it.
     next_cursor = rows[-1][0] if len(rows) == limit else None
-    return jsonify({"items": items, "nextCursor": next_cursor})
+    response = jsonify({"items": items, "nextCursor": next_cursor})
+    # How stale results may be, so the gateway's cache can keep them.
+    response.headers["Cache-Control"] = "public, max-age=10"
+    return response
 
 
 def number_arg(request, name, default):

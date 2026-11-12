@@ -225,7 +225,10 @@ a `\` put before each `%`, `_` and `\` in it, so they match only
 themselves: `50%` is passed as `'%50\%%'`. The first page passes `0` as
 the cursor. If a page is full, the next cursor is its last `id`; otherwise
 there's no next page. A `limit` outside 1 to 100, or a `cursor` that
-isn't a whole number from 0 up, is `400`.
+isn't a whole number from 0 up, is `400`. Results are sent with
+`Cache-Control: public, max-age=10`, so the gateway can keep them for
+10 seconds, within the "seconds stale" requirement; the search service,
+not the gateway, says how stale its results may be.
 
 **`POST /orders`**
 
@@ -358,6 +361,10 @@ Client → API Gateway (auth, routing)
     20 an hour, against made-up accounts; `/orders` 10 a minute;
     `/listings` 20 a minute; and `/search` 10 a second and 300 a
     minute.
+  - `/search` is cached: `proxy_cache_zone search max_size=10m;` in
+    `http`, and `proxy_cache search;` on `/search`, for as long as the
+    search service's `Cache-Control` says. Nothing else is, as the
+    rest are writes.
   - The `server` block sends HTTP/1.1 with `Host $host`,
     `X-Forwarded-For $proxy_add_x_forwarded_for`, `Connection ""` for
     upstream keep-alive, and `X-User-Id ""`, and logs to `/dev/stdout`.
