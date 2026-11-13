@@ -418,6 +418,8 @@ on one origin calling an API on another does, with CORS between them.
   `502` turns the button to "Try again", which sends the same key; any
   other reply ends that attempt, so the next Buy gets a new key.
 - An error shows its Problem Details `title` and `detail`.
+- They're also the pages `tinybrowser/` is built to show; how it works
+  is in `tinybrowser/DESIGN.md`.
 
 ## The payment provider
 

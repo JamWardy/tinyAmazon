@@ -28,12 +28,16 @@ tinyAmazon/
   tinyproxy/   the reverse proxy, in C (nginx's job)  ← step 4
   tinygateway/ the API gateway, in Python, run by tinyproxy
                (Kong's job)                        ← step 4
+  tinybrowser/ a web browser, in C++, with its own JavaScript
+               engine (Chrome's and V8's jobs)     ← step 6
 ```
 
 - `tinysql/` is in C, with its own `TODO.md` for what the database
   needs for the shop. It gets a server in step 4.
 - `tinyproxy/` is in C too, as nginx is, with its own `DESIGN.md` and
   `TODO.md`, and so has `tinygateway/`.
+- `tinybrowser/` is in C++, as Chrome is, with its own `DESIGN.md` and
+  `TODO.md`.
 - `shop/` is our app: the auth, search, items and orders services, and
   `shop/db/`, the shop's own database, run on TinySQL's server, as an
   app keeps its schema in its own repo, never in Postgres's. Everything
@@ -220,6 +224,24 @@ In front of the shop:
 - [ ] DNS: `shop.local` in `/etc/hosts` first, then a small UDP server
       that answers for it
 
+### 6. The browser
+
+`tinybrowser/`, in stages, as `tinybrowser/DESIGN.md` describes. Its
+stages are in `tinybrowser/TODO.md`:
+
+- [ ] Its own repo, `JamWardy/tinybrowser`, as a submodule here
+- [x] 1. Fetch and show text
+- [ ] 2. The DOM, layout and drawing
+- [ ] 3. CSS
+- [ ] 4. Grid
+- [ ] 5. Forms
+- [ ] 6. JavaScript
+- [ ] 7. Origins
+- [ ] 8. Bytecode
+- [ ] 9. Processes
+- [ ] `just browse`, in `justfile`: builds tinybrowser and opens
+      `http://localhost:8080` in it
+
 ## Decisions
 
 How we build it. Decisions about the system itself are in `DESIGN.md`.
@@ -239,5 +261,9 @@ How we build it. Decisions about the system itself are in `DESIGN.md`.
      put it behind nginx.
   2. Pre-fork workers, gunicorn's model.
   3. An event loop, nginx's model.
+- **And the browser, which is in C++, as Chrome is,** drawing with
+  macOS's own APIs (Cocoa, CoreGraphics and CoreText) and nothing else
+  beyond C++'s standard library, as tinyproxy uses only POSIX. So it
+  runs only on macOS.
 - **No TLS.** Writing it by hand is too much; use a library, or leave
   it out.
