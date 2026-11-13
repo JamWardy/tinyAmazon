@@ -231,14 +231,15 @@ stages are in `tinybrowser/TODO.md`:
 
 - [ ] Its own repo, `JamWardy/tinybrowser`, as a submodule here
 - [x] 1. Fetch and show text
-- [ ] 2. The DOM, layout and drawing
+- [x] 2. The DOM, layout and drawing
 - [ ] 3. CSS
 - [ ] 4. Grid
-- [ ] 5. Forms
-- [ ] 6. JavaScript
-- [ ] 7. Origins
-- [ ] 8. Bytecode
-- [ ] 9. Processes
+- [ ] 5. Tables
+- [ ] 6. Forms
+- [ ] 7. JavaScript
+- [ ] 8. Origins
+- [ ] 9. Bytecode
+- [ ] 10. Processes
 - [ ] `just browse`, in `justfile`: builds tinybrowser and opens
       `http://localhost:8080` in it
 
