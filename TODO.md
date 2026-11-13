@@ -232,7 +232,7 @@ stages are in `tinybrowser/TODO.md`:
 - [ ] Its own repo, `JamWardy/tinybrowser`, as a submodule here
 - [x] 1. Fetch and show text
 - [x] 2. The DOM, layout and drawing
-- [ ] 3. CSS
+- [x] 3. CSS
 - [ ] 4. Grid
 - [ ] 5. Tables
 - [ ] 6. Forms
