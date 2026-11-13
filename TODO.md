@@ -170,7 +170,7 @@ Each part is built as `DESIGN.md` describes it, in this order.
    - [x] 9. Authentication: the JWT check and `X-User-Id`
          (tinygateway)
    - [x] 10. Rate limiting (tinygateway)
-   - [ ] 11. Caching (tinyproxy), in `tinyproxy/TODO.md`, then for the
+   - [x] 11. Caching (tinyproxy), in `tinyproxy/TODO.md`, then for the
          shop, as `DESIGN.md` describes under "`GET /search`" and
          "High-level architecture":
      - [x] `Cache-Control` on `/search`'s replies, in `shop/search.py`

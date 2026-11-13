@@ -12,6 +12,12 @@
   TODO. Don't decide it yourself and carry on. An agreed plan covers
   only what it lists: an extra attribute, method or convenience is a
   decision too, so ask before adding it.
+- **Check the original before claiming to follow it.** "As nginx" (or
+  Kong, Flask, …) in a `DESIGN.md` means it was checked against the
+  original's source or docs. Read them before designing a stage, and
+  again before calling it done; anything unchecked is raised in chat,
+  not written down. "Where this file doesn't say, it does what nginx
+  does" means checking too, not recalling.
 - **How the system works goes only in `DESIGN.md`.** TODOs list the
   work and link to it, never repeat it, so the two can't drift apart.
   TODOs hold tasks only, not open questions.
