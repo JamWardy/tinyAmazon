@@ -233,7 +233,7 @@ stages are in `tinybrowser/TODO.md`:
 - [x] 1. Fetch and show text
 - [x] 2. The DOM, layout and drawing
 - [x] 3. CSS
-- [ ] 4. Grid
+- [x] 4. Grid
 - [ ] 5. Tables
 - [ ] 6. Forms
 - [ ] 7. JavaScript
