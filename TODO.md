@@ -235,7 +235,7 @@ stages are in `tinybrowser/TODO.md`:
 - [x] 3. CSS
 - [x] 4. Grid
 - [x] 5. Tables
-- [ ] 6. Forms
+- [x] 6. Forms
 - [ ] 7. JavaScript
 - [ ] 8. Origins
 - [ ] 9. Bytecode
