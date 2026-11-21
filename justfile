@@ -20,6 +20,15 @@ run:
         done
     }
 
+    # Waits until the service on port answers /livez, or gives up if pid
+    # has died.
+    wait_for_live() {
+        until curl -sf -o /dev/null "http://127.0.0.1:$1/livez"; do
+            kill -0 "$2" 2>/dev/null || { echo "run: nothing live on port $1" >&2; exit 1; }
+            sleep 0.1
+        done
+    }
+
     # The replica copies the primary's snapshot into replica.db as it
     # connects, and each service connects to the database as it starts.
     tinysql/tinysql-server shop/db/primary.db --port 5480 &
@@ -35,14 +44,15 @@ run:
     start() {
         python3 -m tinyhttp --host 127.0.0.1 --port "$1" --keep-alive 75 "shop.$2:app" &
         pids="$pids $!"
-        wait_for "$1" $!
+        "$3" "$1" $!
     }
-    start 8001 auth
-    start 8002 items
-    start 8003 search
-    start 8004 orders
-    start 9001 tinypay
-    start 8080 frontend
+    start 8001 auth wait_for_live
+    start 8002 items wait_for_live
+    start 8003 search wait_for_live
+    start 8004 orders wait_for_live
+    # A third party's, with no health endpoint of ours.
+    start 9001 tinypay wait_for
+    start 8080 frontend wait_for_live
 
     tinyproxy/tinyproxy -c shop/gateway.conf &
     pids="$pids $!"

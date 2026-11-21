@@ -22,6 +22,35 @@ def connect(port):
         sys.exit(f"shop: {error}; is `just run` running?")
 
 
+def add_health(app, db=None, table=None):
+    """GET /livez, and with a database, GET /readyz, which runs one query
+    on the table, as "Health endpoints" in DESIGN.md says."""
+
+    @app.route("/livez")
+    def livez(request):
+        return health({"status": "pass"}, 200)
+
+    if db is None:
+        return
+
+    @app.route("/readyz")
+    def readyz(request):
+        try:
+            db.cursor().execute(f"SELECT id FROM {table} LIMIT 1;")
+        except tinysqlclient.Error as error:
+            check = {"componentType": "datastore", "status": "fail",
+                     "output": str(error)}
+            return health({"status": "fail",
+                           "checks": {"tinysql:connection": [check]}}, 503)
+        return health({"status": "pass"}, 200)
+
+
+def health(body, status):
+    response = jsonify(body, status)
+    response.headers["Content-Type"] = "application/health+json"
+    return response
+
+
 def handle_errors(app):
     """Answer every error with a Problem Details body, as DESIGN.md says."""
     for status in REASONS:

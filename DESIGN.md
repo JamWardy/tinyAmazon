@@ -391,6 +391,42 @@ Client → API Gateway (auth, routing)
 - The Order service owns stock and orders, and is the only place
   correctness is enforced.
 
+## Health endpoints
+
+Each service says whether it's up, for the gateway's active health
+checks and for `just run`, as Kubernetes' `/livez` and `/readyz` do,
+with bodies in the IETF draft's `application/health+json`.
+
+- **`GET /livez`:** whether the process answers at all, checking
+  nothing else, so it never fails because the database is down; a
+  failing one means restart it. `200` with `{"status": "pass"}`.
+- **`GET /readyz`:** whether it can serve requests, so also its
+  database, by one query on its own connection: `SELECT id FROM <its
+  table> LIMIT 1`, as TinySQL has no `SELECT 1`. `200` with
+  `{"status": "pass"}`, or `503` with
+
+  ```json
+  {"status": "fail",
+   "checks": {"tinysql:connection": [{"componentType": "datastore",
+                                      "status": "fail",
+                                      "output": "<the error>"}]}}
+  ```
+
+  As every service shares one database, it going down makes every
+  endpoint unready at once, and the gateway answers `503` rather than
+  each service its own `500`. The order service's doesn't check tinypay,
+  as a third party being down mustn't take it out of the pool; it
+  answers `502` itself.
+- **Which services:** auth, items, search and orders have both, each
+  checking the database it uses, and the frontend `/livez` only, as it
+  has none. tinypay has neither, as a third party's are none of ours.
+  Both come from one function in `shop/common.py`.
+- They're not in `shop/gateway.conf`, so from outside they get the
+  gateway's `404`; only the gateway's probes and `just run` reach them.
+- `just run` waits for each service's `/livez` to answer `200`, with
+  `curl`, in place of `nc -z`'s empty connections, so the service is
+  really answering. TinySQL and tinypay keep `nc -z`.
+
 ## The frontend
 
 Pages in the browser that call the API through the gateway, as a site

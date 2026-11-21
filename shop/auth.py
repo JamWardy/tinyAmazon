@@ -25,6 +25,7 @@ if not SECRET:
 app = App(__name__, static_folder=None)
 common.handle_errors(app)
 db = common.connect(common.PRIMARY_PORT)
+common.add_health(app, db, "users")
 
 
 @app.route("/users", methods=["POST"])

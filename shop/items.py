@@ -11,6 +11,7 @@ from shop.errors import InvalidListing
 app = App(__name__, static_folder=None)
 common.handle_errors(app)
 db = common.connect(common.PRIMARY_PORT)
+common.add_health(app, db, "items")
 
 
 @app.route("/listings", methods=["POST"])

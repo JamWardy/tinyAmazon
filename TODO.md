@@ -208,10 +208,11 @@ The shop and the database:
 - [ ] A health endpoint on each service, for stage 7's active health
       checks to probe, and for `just run` to wait on, in place of
       `nc -z`'s empty connections:
-  - [ ] Design it in `DESIGN.md`, after checking how real services
+  - [x] Design it in `DESIGN.md`, after checking how real services
         and gateways do it
-  - [ ] The endpoint, shared through `shop/common.py`, on each service
-  - [ ] `just run` waiting on it in place of `nc -z`
+  - [x] `/livez` and `/readyz`, shared through `shop/common.py`, on
+        each service, as "Health endpoints" in `DESIGN.md` says
+  - [x] `just run` waiting on it in place of `nc -z`
   - [ ] Try it by hand: each service's endpoint with `curl`, and `just
         run` with the database stopped
 

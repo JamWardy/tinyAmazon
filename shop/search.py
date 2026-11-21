@@ -12,6 +12,7 @@ app = App(__name__, static_folder=None)
 common.handle_errors(app)
 # The replica, so searching never slows ordering.
 db = common.connect(common.REPLICA_PORT)
+common.add_health(app, db, "items")
 
 
 @app.route("/search")
