@@ -207,7 +207,13 @@ The shop and the database:
       run`, with `cors_origins` in `shop/gateway.conf`
 - [ ] A health endpoint on each service, for stage 7's active health
       checks to probe, and for `just run` to wait on, in place of
-      `nc -z`'s empty connections
+      `nc -z`'s empty connections:
+  - [ ] Design it in `DESIGN.md`, after checking how real services
+        and gateways do it
+  - [ ] The endpoint, shared through `shop/common.py`, on each service
+  - [ ] `just run` waiting on it in place of `nc -z`
+  - [ ] Try it by hand: each service's endpoint with `curl`, and `just
+        run` with the database stopped
 
 Performance:
 
@@ -223,6 +229,14 @@ In front of the shop:
 - [ ] `tinyproxy/` serves `/static/` itself
 - [ ] DNS: `shop.local` in `/etc/hosts` first, then a small UDP server
       that answers for it
+- [ ] TLS across tinyAmazon, its protocol written by hand on a crypto
+      library (see "Decisions"), so the shop is served over HTTPS:
+  - [ ] Design it in `DESIGN.md`, after reading the RFCs for it
+  - [ ] `tinyproxy/` terminating it, as nginx does
+  - [ ] `tinybrowser/`'s network layer (`net/http.cpp`) fetching
+        `https:` URLs
+  - [ ] Try it by hand: the shop over HTTPS in tinybrowser and in
+        `curl`
 
 ### 6. The browser
 
@@ -236,12 +250,16 @@ stages are in `tinybrowser/TODO.md`:
 - [x] 4. Grid
 - [x] 5. Tables
 - [x] 6. Forms
-- [ ] 7. JavaScript
-- [ ] 8. Origins
-- [ ] 9. Bytecode
-- [ ] 10. Processes
+- [x] 7. JavaScript
+- [x] 8. Origins
+- [x] 9. Bytecode
+- [x] 10. Processes
+- [x] 11. The URL box
 - [ ] `just browse`, in `justfile`: builds tinybrowser and opens
-      `http://localhost:8080` in it
+      `http://localhost:8080` in it:
+  - [ ] The recipe: `make -C tinybrowser`, then
+        `tinybrowser/tinybrowser http://localhost:8080/`
+  - [ ] Try it by hand: with the shop running, and with it stopped
 
 ## Decisions
 
@@ -266,5 +284,18 @@ How we build it. Decisions about the system itself are in `DESIGN.md`.
   macOS's own APIs (Cocoa, CoreGraphics and CoreText) and nothing else
   beyond C++'s standard library, as tinyproxy uses only POSIX. So it
   runs only on macOS.
-- **No TLS.** Writing it by hand is too much; use a library, or leave
-  it out.
+- **TLS's protocol is written by hand; its cryptography isn't.** The
+  handshake, records and key schedule are ours, to learn how TLS is
+  put together. The algorithms they use, such as SHA-256, HMAC, the
+  ciphers, key exchange and signatures, come from OpenSSL's libcrypto,
+  as HTTP is written on `socket`. OpenSSL's own TLS, libssl, is never
+  used, as `http.server` isn't:
+  - Link `-lcrypto` only, never `-lssl`, so a call into libssl fails
+    to build.
+  - From `tinyAmazon/`, this finds nothing:
+
+    ```
+    grep -rnE "openssl/ssl\.h|\bSSL_[A-Za-z_]+\(|\bTLS_[a-z_]+_method\(" \
+        --include='*.c' --include='*.h' --include='*.cpp' --include='*.mm' \
+        tinyproxy tinybrowser
+    ```
