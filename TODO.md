@@ -185,8 +185,9 @@ Each part is built as `DESIGN.md` describes it, in this order.
            `shop/gateway.conf`
    - [x] 12. Retries (tinyproxy), in `tinyproxy/TODO.md`, then Kong's
          `retries` (tinygateway), in `tinygateway/TODO.md`
-   - [ ] 13. Observability: logs and `stub_status` (tinyproxy),
-         metrics and tracing (tinygateway)
+   - [x] 13. Observability: logs and `stub_status` (tinyproxy), in
+         `tinyproxy/TODO.md`, then metrics and tracing (tinygateway),
+         in `tinygateway/TODO.md`
    - [x] `shop/gateway.conf`, started by `just run` on port 8000,
          once stage 9 is done, as "High-level architecture" in
          `DESIGN.md` describes

@@ -376,6 +376,26 @@ Client → API Gateway (auth, routing)
     `http`, and `proxy_cache search;` on `/search`, for as long as the
     search service's `Cache-Control` says. Nothing else is, as the
     rest are writes.
+  - Observability, as `tinygateway/DESIGN.md` describes:
+    - `error_log stderr warn;`, so health checks' changes show.
+    - The Status API, on `127.0.0.1:8007` as Kong's, with `/metrics`.
+    - The prometheus plugin on every path, last, with all five of its
+      settings `on`.
+    - The opentelemetry plugin on every path, first, so its spans
+      cover the others, with `tracing_instrumentations all`,
+      `tracing_sampling_rate 1`, as there's little traffic to keep a
+      share of, and `opentelemetry_traces_endpoint
+      http://127.0.0.1:4318/v1/traces`, Jaeger's. Jaeger isn't part of
+      tinyAmazon: it's run by hand, in Docker, only to look at traces,
+      as Flask and gunicorn are used only to check our work, and spans
+      are dropped, with an error logged, while it isn't running:
+
+      ```
+      docker run --rm -p 16686:16686 -p 4318:4318 \
+          cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+      ```
+
+      Its pages are at `http://localhost:16686`.
   - The `server` block sends HTTP/1.1 with `Host $host`,
     `X-Forwarded-For $proxy_add_x_forwarded_for`, `Connection ""` for
     upstream keep-alive, and `X-User-Id ""`, and logs to `/dev/stdout`.
