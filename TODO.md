@@ -191,7 +191,7 @@ Each part is built as `DESIGN.md` describes it, in this order.
    - [x] `shop/gateway.conf`, started by `just run` on port 8000,
          once stage 9 is done, as "High-level architecture" in
          `DESIGN.md` describes
-   - [ ] Two search services behind one pool in `shop/gateway.conf`,
+   - [x] Two search services behind one pool in `shop/gateway.conf`,
          so stage 7's passive health checks have something to do
 
 ### 5. Follow-ups

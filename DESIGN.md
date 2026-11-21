@@ -343,7 +343,10 @@ Client → API Gateway (auth, routing)
   TinySQL's server. In it:
   - Each service is a named `upstream` (`auth`, `items`, `search`,
     `orders`) with its one `host` and `keepalive_max_idle 16;`, the
-    number in nginx's own `keepalive` example.
+    number in nginx's own `keepalive` example. `search` has two, on
+    8003 and 8005, two processes of the same service with equal
+    weights, so the load balancer and health checks have more than one
+    endpoint to choose between; `just run` starts both.
   - The gateway balances each pool, with Kong's `round-robin`, and
     checks its endpoints, as `tinygateway/DESIGN.md` says. Each `host`
     has `max_fails=0`, so tinyproxy's own passive checks stay out of
@@ -417,8 +420,8 @@ Client → API Gateway (auth, routing)
 - Search reads from a replica, so search load never slows checkout.
   Replication lag fits the "seconds stale" requirement.
 - The TinySQL primary listens on port 5480, and the replica on 5481.
-  The services listen on 8001 (auth), 8002 (items), 8003 (search) and
-  8004 (orders).
+  The services listen on 8001 (auth), 8002 (items), 8003 and 8005
+  (search, twice) and 8004 (orders).
 - The Order service owns stock and orders, and is the only place
   correctness is enforced.
 

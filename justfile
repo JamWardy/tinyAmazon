@@ -1,8 +1,8 @@
 # The database's primary (5480) and read replica (5481), then the auth,
-# items, search and order services (8001 to 8004) and tinypay (9001), each
-# its own process, on 127.0.0.1 only; then the gateway, on port 8000, the
-# shop's only way in. The pages are at http://localhost:8080. Build tinysql/
-# and tinyproxy/ with make first.
+# items, search and order services (8001 to 8004, and a second search on
+# 8005) and tinypay (9001), each its own process, on 127.0.0.1 only; then
+# the gateway, on port 8000, the shop's only way in. The pages are at
+# http://localhost:8080. Build tinysql/ and tinyproxy/ with make first.
 
 # Start the whole shop; Ctrl-C stops it all
 run:
@@ -49,6 +49,7 @@ run:
     start 8001 auth wait_for_live
     start 8002 items wait_for_live
     start 8003 search wait_for_live
+    start 8005 search wait_for_live
     start 8004 orders wait_for_live
     # A third party's, with no health endpoint of ours.
     start 9001 tinypay wait_for
