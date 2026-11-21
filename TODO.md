@@ -164,10 +164,13 @@ Each part is built as `DESIGN.md` describes it, in this order.
    - [x] 5. Keep-alive, with clients and to the services (tinyproxy)
    - [x] 6. Load balancing: round robin, least connections, hashing
          (tinyproxy)
-   - [ ] 7. Health checks:
+   - [x] 7. Health checks:
      - [x] Passive (tinyproxy)
-     - [ ] Active (tinygateway), after stage 8, as it runs in the
-           gateway's Python, with timers and non-blocking sockets for it
+     - [x] Active (tinygateway), with Kong's load balancer and
+           passive checks, as "The load balancer" and "Health checks"
+           in `tinygateway/DESIGN.md` describe: tinyproxy's part
+           first, in `tinyproxy/TODO.md`, then the gateway's, in
+           `tinygateway/TODO.md`, after the health endpoints in step 5
    - [x] 8. Middleware: phases with Python embedded, in
          `tinyproxy/TODO.md`, and the plugins run at them, in
          `tinygateway/TODO.md`

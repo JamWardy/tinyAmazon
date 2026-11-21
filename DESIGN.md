@@ -138,8 +138,8 @@ have titles of their own:
 
 Any other error, such as a body that isn't JSON, has the status's own
 words as its title, such as "Bad Request". tinyweb's own `404`, `405` and
-`500` take the same shape, and so do the gateway's `401`, `429`, `502`
-and `504`.
+`500` take the same shape, and so do the gateway's `401`, `429`, `502`,
+`503` and `504`.
 
 ## Schema
 
@@ -344,6 +344,17 @@ Client → API Gateway (auth, routing)
   - Each service is a named `upstream` (`auth`, `items`, `search`,
     `orders`) with its one `host` and `keepalive_max_idle 16;`, the
     number in nginx's own `keepalive` example.
+  - The gateway balances each pool, with Kong's `round-robin`, and
+    checks its endpoints, as `tinygateway/DESIGN.md` says. Each `host`
+    has `max_fails=0`, so tinyproxy's own passive checks stay out of
+    it. Each pool sets, as `python_setting`s, the numbers from
+    lua-resty-healthcheck's own defaults and example:
+    - Active: `http_path /readyz`, `healthy.interval 2`,
+      `unhealthy.interval 1`, `healthy.successes 2`,
+      `unhealthy.tcp_failures 2`, `unhealthy.timeouts 3` and
+      `unhealthy.http_failures 5`.
+    - Passive: `healthy.successes 5`, `unhealthy.tcp_failures 2`,
+      `unhealthy.timeouts 7` and `unhealthy.http_failures 5`.
   - Each path is an exact location: `location = /users` and `= /login`
     to auth, `= /search` to search, `= /listings` to items and `=
     /orders` to orders, with the jwt plugin on `/listings` and
