@@ -183,7 +183,8 @@ Each part is built as `DESIGN.md` describes it, in this order.
      - [x] `Cache-Control` on `/search`'s replies, in `shop/search.py`
      - [x] The cache zone and `proxy_cache` on `/search`, in
            `shop/gateway.conf`
-   - [ ] 12. Retries (tinyproxy)
+   - [x] 12. Retries (tinyproxy), in `tinyproxy/TODO.md`, then Kong's
+         `retries` (tinygateway), in `tinygateway/TODO.md`
    - [ ] 13. Observability: logs and `stub_status` (tinyproxy),
          metrics and tracing (tinygateway)
    - [x] `shop/gateway.conf`, started by `just run` on port 8000,
