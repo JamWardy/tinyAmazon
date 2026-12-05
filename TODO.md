@@ -198,9 +198,8 @@ Each part is built as `DESIGN.md` describes it, in this order.
 
 The docs:
 
-- [ ] Rewrite every `DESIGN.md` (the top level, `tinyproxy/`,
-      `tinygateway/` and the rest) so a person can read it. They're
-      written for agents for now: long, dense and hard to follow.
+- [ ] A short top-level `README.md`, as each part has: `DESIGN.md`
+      files are the agents' reference, and READMEs are for people.
 
 The shop's UX: the fixes from the critique in
 `.impeccable/critique/2026-12-03T17-44-03Z__shop-web.md` (F1–F40) and
@@ -302,6 +301,17 @@ stages are in `tinybrowser/TODO.md`:
 - [x] 9. Bytecode
 - [x] 10. Processes
 - [x] 11. The URL box
+- [x] 12. Blob, File and images
+- [x] 13. Incremental style and layout
+- [x] 14. Positioning
+- [x] 15. Dialogs
+- [x] 16. Web fonts
+- [x] 17. Media queries and `:has()`
+- [x] 18. The pointer
+- [x] 19. Generated content and paint effects
+- [x] 20. SVG
+- [x] 21. Files and drag and drop
+- [x] 22. Animations, IntersectionObserver and dates
 - [ ] `just browse`, in `justfile`: builds tinybrowser and opens
       `http://localhost:8080` in it:
   - [ ] The recipe: `make -C tinybrowser`, then
