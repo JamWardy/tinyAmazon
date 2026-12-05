@@ -210,6 +210,19 @@ The shop and the database:
 - [x] Pages that call the API, as "The frontend" in `DESIGN.md`
       describes: `shop/frontend.py` and `shop/web/`, started by `just
       run`, with `cors_origins` in `shop/gateway.conf`
+- [ ] A seller's own listings, as `DESIGN.md` describes under
+      "`GET /users/me/listings`" and "The frontend":
+  - [x] Design it in `DESIGN.md`
+  - [x] `GET /users/me/listings` in `shop/items.py`, sharing the
+        `limit` and `cursor` checks with `shop/search.py` through
+        `shop/common.py`
+  - [x] `location = /users/me/listings` in `shop/gateway.conf`
+  - [ ] The `/listings` page: `shop/web/listings.html`, its route in
+        `shop/frontend.py`, and "My listings" in `shop/web/shop.js`'s
+        nav
+  - [ ] Try it by hand: in Chrome and in `tinybrowser/`, logged in as
+        `alice@example.com` and as `carol@example.com` (no listings);
+        a new listing showing at once; more than one page; logged out
 - [ ] A health endpoint on each service, for stage 7's active health
       checks to probe, and for `just run` to wait on, in place of
       `nc -z`'s empty connections:

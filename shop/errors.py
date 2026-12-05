@@ -84,3 +84,8 @@ class CardDeclined(ShopError):
 class PaymentFailed(ShopError):
     status = 502
     title = "Payment failed"
+
+
+class NotYourListing(ShopError):
+    status = 403
+    title = "Not your listing"

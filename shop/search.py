@@ -6,7 +6,6 @@ From tinyAmazon/: python -m tinyhttp --host 127.0.0.1 --port 8003 shop.search:ap
 from tinyweb import App, jsonify
 
 from shop import common
-from shop.errors import InvalidPage
 
 app = App(__name__, static_folder=None)
 common.handle_errors(app)
@@ -18,10 +17,7 @@ common.add_health(app, db, "items")
 @app.route("/search")
 def search(request):
     term = request.args.get("term", "")
-    limit = number_arg(request, "limit", 20)
-    if not 1 <= limit <= 100:
-        raise InvalidPage("limit must be from 1 to 100.")
-    cursor_id = number_arg(request, "cursor", 0)
+    limit, cursor_id = common.page_args(request, 0)
 
     cursor = db.cursor()
     cursor.execute("SELECT id, title, price FROM items "
@@ -37,16 +33,6 @@ def search(request):
     # How stale results may be, so the gateway's cache can keep them.
     response.headers["Cache-Control"] = "public, max-age=10"
     return response
-
-
-def number_arg(request, name, default):
-    """A whole number from the query, from 0 up, or 400."""
-    if name not in request.args:
-        return default
-    value = request.args[name]
-    if not (value.isascii() and value.isdigit()) or int(value) >= 2**63:
-        raise InvalidPage(f"{name} must be a whole number, from 0 up.")
-    return int(value)
 
 
 def escape_like(term):

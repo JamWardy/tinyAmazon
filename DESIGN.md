@@ -5,6 +5,7 @@ Step 3 of `TODO.md`.
 ## Functional requirements
 
 - Sellers create listings with a stock count.
+- Sellers see their own listings, sold-out ones included.
 - Customers search for listings.
 - Customers order a listing (one listing per order for now).
 
@@ -50,8 +51,8 @@ Step 3 of `TODO.md`.
 
 ## API
 
-All write endpoints require a JWT. User and seller IDs come from the
-token, never the request body. The auth service issues the token,
+All write endpoints require a JWT, and so does `GET /users/me/listings`.
+User and seller IDs come from the token, never the request. The auth service issues the token,
 signed with HMAC-SHA256, and the gateway checks it.
 
 The token is a JWT with the header `{"alg": "HS256", "typ": "JWT"}`
@@ -73,6 +74,7 @@ expiresAt, idempotencyKey, chargeId, createdAt}`.
 | `POST /login` | Body: email, password | `{ token }`, the JWT |
 | `GET /search?term=&cursor=&limit=` | Search term, pagination | `{ items, nextCursor }`: `Partial<Item>[]` (summary fields), and the next cursor or `null` |
 | `POST /listings` | Body: `Partial<Item>` (title, description, price, stock) | `Item` |
+| `GET /users/me/listings?cursor=&limit=` | Pagination | `{ items, nextCursor }`: the user's own `Item[]`, newest first, and the next cursor or `null` |
 | `POST /orders` | Header: `Idempotency-Key`. Body: `{ itemId, quantity }` | `Order` |
 
 ### Status codes
@@ -89,6 +91,9 @@ expiresAt, idempotencyKey, chargeId, createdAt}`.
 | | `400` | A bad `limit` or `cursor` |
 | `POST /listings` | `201` | Created |
 | | `400` | A field missing, or a bad value such as a negative price |
+| | `401` | No token, or a bad one (from the gateway) |
+| `GET /users/me/listings` | `200` | The user's listings, perhaps none |
+| | `400` | A bad `limit` or `cursor` |
 | | `401` | No token, or a bad one (from the gateway) |
 | `POST /orders` | `201` | Placed and paid, or a retry of one (the same order) |
 | | `400` | No `Idempotency-Key`, or one over 255 characters, or a bad body such as `quantity` 0 |
@@ -126,7 +131,7 @@ have titles of their own:
 | `401` | Wrong email or password | `POST /login`, either one wrong |
 | `401` | Not logged in | No `X-User-Id`, or a bad one |
 | `400` | Invalid listing | `POST /listings` with a field missing or bad |
-| `400` | Invalid page | `GET /search` with a bad `limit` or `cursor` |
+| `400` | Invalid page | `GET /search` or `/users/me/listings` with a bad `limit` or `cursor` |
 | `400` | Missing Idempotency-Key | `POST /orders` without one |
 | `400` | Invalid order | `POST /orders` with a bad body, or a key over 255 characters |
 | `404` | No such item | `POST /orders` for an item that doesn't exist |
@@ -210,6 +215,23 @@ No row, or a hash that doesn't match: `401`.
 INSERT INTO items (seller_id, title, description, price, stock)
 VALUES (?, ?, ?, ?, ?) RETURNING *;
 ```
+
+**`GET /users/me/listings`**
+
+```sql
+SELECT * FROM items WHERE seller_id = ? AND id < ?
+ORDER BY id DESC LIMIT ?;
+```
+
+The items service runs it, on the primary, so a listing shows here as
+soon as it's made. The seller is the gateway's `X-User-Id`. Paging is
+as `GET /search`'s, but newest first, so the cursor is the last `id`
+seen and the next page is `id < ?`; the first page passes the largest
+`INT`, `9223372036854775807`. `limit` is 20 when it's left out, and at
+most 100; a bad `limit` or `cursor` is `400`. Every listing comes back,
+sold out or not. Replies are sent with `Cache-Control: no-store`, as
+each is one user's. With no index on `seller_id`, it reads every item,
+as search does.
 
 **`GET /search`**
 
@@ -359,26 +381,28 @@ Client → API Gateway (auth, routing)
     - Passive: `healthy.successes 5`, `unhealthy.tcp_failures 2`,
       `unhealthy.timeouts 7` and `unhealthy.http_failures 5`.
   - Each path is an exact location: `location = /users` and `= /login`
-    to auth, `= /search` to search, `= /listings` to items and `=
-    /orders` to orders, with the jwt plugin on `/listings` and
-    `/orders`. Any other path gets the gateway's `404`.
+    to auth, `= /search` to search, `= /listings` and `=
+    /users/me/listings` to items, and `= /orders` to orders, with the
+    jwt plugin on `/listings`, `/users/me/listings` and `/orders`. Any
+    other path gets the gateway's `404`.
   - The cors plugin is on every path, set once in the `server` block,
-    and before jwt, with `plugins "cors jwt"`, on `/listings` and
-    `/orders`. It allows `GET, POST`, the headers `Authorization,
+    and before jwt, with `plugins "cors jwt"`, on `/listings`,
+    `/users/me/listings` and `/orders`. It allows `GET, POST`, the headers `Authorization,
     Content-Type, Idempotency-Key`, and a max age of 600 seconds, from
     the frontend's origin, `http://localhost:8080`.
   - The rate_limit plugin is on every path, after cors and jwt, with
     `plugins "cors rate_limit"` in the `server` block and `"cors jwt
-    rate_limit"` on `/listings` and `/orders`. Each location sets its
-    own limits, tightest where a flood does harm: `/login` 10 a minute
-    and 50 an hour, against password guessing; `/users` 5 a minute and
-    20 an hour, against made-up accounts; `/orders` 10 a minute;
-    `/listings` 20 a minute; and `/search` 10 a second and 300 a
-    minute.
+    rate_limit"` on `/listings`, `/users/me/listings` and `/orders`.
+    Each location sets its own limits, tightest where a flood does
+    harm: `/login` 10 a minute and 50 an hour, against password
+    guessing; `/users` 5 a minute and 20 an hour, against made-up
+    accounts; `/orders` 10 a minute; `/listings` 20 a minute;
+    `/users/me/listings` 60 a minute, as it only reads; and `/search`
+    10 a second and 300 a minute.
   - `/search` is cached: `proxy_cache_zone search max_size=10m;` in
     `http`, and `proxy_cache search;` on `/search`, for as long as the
-    search service's `Cache-Control` says. Nothing else is, as the
-    rest are writes.
+    search service's `Cache-Control` says. Nothing else is: the rest
+    are writes, or one user's own listings.
   - Observability, as `tinygateway/DESIGN.md` describes:
     - `error_log stderr warn;`, so health checks' changes show.
     - The Status API, on `127.0.0.1:8007` as Kong's, with `/metrics`.

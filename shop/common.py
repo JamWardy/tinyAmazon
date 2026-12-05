@@ -7,7 +7,7 @@ import tinysqlclient
 from tinyweb import abort, jsonify
 from tinyweb.response import REASONS
 
-from shop.errors import NotLoggedIn
+from shop.errors import InvalidPage, NotLoggedIn
 
 PRIMARY_PORT = 5480
 REPLICA_PORT = 5481
@@ -96,3 +96,22 @@ def whole_number(value):
     up. bool is excluded, as True is an int in Python."""
     return (isinstance(value, int) and not isinstance(value, bool)
             and 0 <= value < 2**63)
+
+
+def page_args(request, first_cursor):
+    """The query's limit (20 if left out, 1 to 100) and cursor
+    (first_cursor if left out), or 400."""
+    limit = number_arg(request, "limit", 20)
+    if not 1 <= limit <= 100:
+        raise InvalidPage("limit must be from 1 to 100.")
+    return limit, number_arg(request, "cursor", first_cursor)
+
+
+def number_arg(request, name, default):
+    """A whole number from the query, from 0 up, or 400."""
+    if name not in request.args:
+        return default
+    value = request.args[name]
+    if not (value.isascii() and value.isdigit()) or int(value) >= 2**63:
+        raise InvalidPage(f"{name} must be a whole number, from 0 up.")
+    return int(value)
