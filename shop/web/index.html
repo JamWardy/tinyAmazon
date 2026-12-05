@@ -12,122 +12,310 @@
     <nav></nav>
   </header>
   <main>
-    <form id="search">
-      <input name="term" type="search" placeholder="Search listings" aria-label="Search term" autofocus>
+    <form id="search" role="search">
+      <div class="combo">
+        <input name="term" type="search" placeholder="Search listings" aria-label="Search term"
+               autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"
+               aria-controls="suggestions" autofocus>
+        <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
+      </div>
       <button>Search</button>
     </form>
-    <p id="message"></p>
-    <ul id="results"></ul>
-    <button id="more" hidden>More</button>
+
+    <div class="shop-layout">
+      <form id="filters" class="filters" aria-label="Filters">
+        <h2>Filters</h2>
+        <button type="button" class="filters-toggle secondary" aria-expanded="false"
+                aria-controls="filters-body">Filters</button>
+        <div id="filters-body">
+          <fieldset>
+            <legend>Price (£)</legend>
+            <div class="price-range">
+              <input name="min" type="number" min="0" step="1" placeholder="Min" aria-label="Minimum price">
+              <span aria-hidden="true">–</span>
+              <input name="max" type="number" min="0" step="1" placeholder="Max" aria-label="Maximum price">
+            </div>
+            <p id="price-error" class="error small-text" hidden>Min is more than max.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Availability</legend>
+            <label class="check"><input name="inStock" type="checkbox" checked> In stock only</label>
+          </fieldset>
+        </div>
+      </form>
+
+      <section class="results">
+        <div class="toolbar">
+          <label>Sort
+            <select name="sort" form="filters">
+              <option value="">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="price_asc">Price: low to high</option>
+              <option value="price_desc">Price: high to low</option>
+            </select>
+          </label>
+          <div class="view-toggle" role="group" aria-label="View">
+            <button type="button" class="secondary" data-view="grid">Grid</button>
+            <button type="button" class="secondary" data-view="list">List</button>
+          </div>
+        </div>
+        <div id="message" role="status"></div>
+        <ul id="results" class="grid"></ul>
+        <div id="sentinel"></div>
+        <button id="more" hidden>More</button>
+      </section>
+    </div>
   </main>
   <script type="module">
-    import { api, token, goToLogin, problemText, pounds, showNav, say } from "/static/shop.js";
+    import { api, el, pounds, problemText, showNav, say, thumbnail, addToCart,
+             heartButton, skeletons } from "/static/shop.js";
 
     showNav();
     const form = document.querySelector("#search");
+    const filters = document.querySelector("#filters");
+    // By name, the sort menu too, through its form attribute.
+    const controls = filters.elements;
     const results = document.querySelector("#results");
     const more = document.querySelector("#more");
     const message = document.querySelector("#message");
-    let term = "";
+    const sentinel = document.querySelector("#sentinel");
     let cursor = null;
+    let loading = false;
+    // Each search counts up, so a slow reply to an old one is dropped.
+    let generation = 0;
+
+    // The search, from the form and filters, as the URL's query.
+    function query() {
+      const q = new URLSearchParams();
+      const term = form.term.value.trim();
+      if (term) q.set("term", term);
+      if (controls.sort.value) q.set("sort", controls.sort.value);
+      // Empty or invalid, such as -5, means no limit.
+      for (const name of ["min", "max"]) {
+        const input = controls[name];
+        if (input.value !== "" && input.validity.valid) q.set(name, input.value);
+      }
+      if (!controls.inStock.checked) q.set("all", "1");
+      return q;
+    }
+
+    // The URL's query back into the form, as on load or Back.
+    function fromUrl() {
+      const q = new URLSearchParams(location.search);
+      form.term.value = q.get("term") ?? "";
+      controls.sort.value = q.get("sort") ?? "";
+      controls.min.value = q.get("min") ?? "";
+      controls.max.value = q.get("max") ?? "";
+      controls.inStock.checked = q.get("all") !== "1";
+      checkPrices();
+    }
+
+    // A new search: put it in the URL, so it can be shared and Back
+    // returns to it, then load its first page.
+    function newSearch(push = true) {
+      const q = query().toString();
+      const url = q ? "/?" + q : "/";
+      if (push && url !== location.pathname + location.search) history.pushState(null, "", url);
+      cursor = null;
+      generation++;
+      results.replaceChildren(...skeletons(6));
+      loadPage(true);
+    }
+
+    async function loadPage(first = false) {
+      if (loading && !first) return;
+      loading = true;
+      const mine = generation;
+      const q = query();
+      const sent = new URLSearchParams({ term: q.get("term") ?? "" });
+      // Newest is the default here; the API's default is oldest.
+      const sort = q.get("sort") ?? "newest";
+      if (sort !== "oldest") sent.set("sort", sort);
+      if (q.has("min")) sent.set("minPrice", Number(q.get("min")) * 100);
+      if (q.has("max")) sent.set("maxPrice", Number(q.get("max")) * 100);
+      if (q.has("all")) sent.set("inStock", "0");
+      if (cursor !== null) sent.set("cursor", cursor);
+      let reply;
+      try {
+        reply = await api("/search?" + sent);
+      } catch {
+        reply = null;
+      }
+      if (mine !== generation) return;
+      loading = false;
+      if (first) results.replaceChildren();
+      if (!reply || !reply.ok) {
+        say(message, reply ? problemText(reply) : "Couldn't reach the shop.", true);
+        return;
+      }
+      for (const item of reply.data.items) results.append(card(item));
+      cursor = reply.data.nextCursor;
+      // Without IntersectionObserver, as in tinybrowser, More does it.
+      more.hidden = cursor === null || "IntersectionObserver" in window;
+      if (results.children.length) say(message, "");
+      else showNothingFound();
+    }
+
+    // What was searched for, and a way to widen it.
+    function showNothingFound() {
+      const q = query();
+      const active = [];
+      if (q.has("term")) active.push(`“${q.get("term")}”`);
+      if (q.has("min")) active.push(`from £${q.get("min")}`);
+      if (q.has("max")) active.push(`up to £${q.get("max")}`);
+      if (!q.has("all")) active.push("in stock only");
+      message.classList.remove("error");
+      message.replaceChildren(
+        el("p", {}, active.length ? `Nothing found for: ${active.join(", ")}.` : "Nothing found."),
+        el("button", { type: "button", className: "secondary", onclick: clearFilters }, "Clear filters"));
+    }
+
+    function clearFilters() {
+      form.term.value = "";
+      controls.min.value = controls.max.value = "";
+      // Back to the defaults, as on a fresh visit.
+      controls.inStock.checked = true;
+      checkPrices();
+      newSearch();
+    }
+
+    // Min above max finds nothing, so say so by the fields.
+    function checkPrices() {
+      const min = controls.min.value, max = controls.max.value;
+      const wrong = min !== "" && max !== "" && Number(min) > Number(max);
+      document.querySelector("#price-error").hidden = !wrong;
+      controls.max.setAttribute("aria-invalid", String(wrong));
+    }
+
+    function card(item) {
+      const soldOut = item.stock === 0;
+      const link = `/items/${item.id}`;
+      return el("li", { className: soldOut ? "card sold-out" : "card" },
+        el("a", { href: link, className: "card-image", tabIndex: -1, "aria-hidden": "true" },
+           thumbnail(item.image)),
+        el("a", { href: link, className: "title" }, item.title),
+        el("span", { className: "price" }, pounds(item.price)),
+        el("span", { className: "stock" },
+           soldOut ? "Sold out" : item.stock <= 5 ? `Only ${item.stock} left` : ""),
+        el("div", { className: "card-actions" },
+           heartButton(item.id),
+           el("button", { type: "button", className: "secondary", disabled: soldOut,
+                          onclick: () => addToCart(item) }, "Add to cart")));
+    }
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      term = form.term.value.trim();
-      cursor = null;
-      results.replaceChildren();
-      history.replaceState(null, "", term ? "/?term=" + encodeURIComponent(term) : "/");
-      search();
+      closeSuggestions();
+      newSearch();
     });
-    more.addEventListener("click", search);
+    filters.addEventListener("change", () => {
+      checkPrices();
+      newSearch();
+    });
+    const toggle = filters.querySelector(".filters-toggle");
+    toggle.addEventListener("click", () => {
+      const open = filters.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+    // The sort menu is outside the form, so its change doesn't bubble to it.
+    controls.sort.addEventListener("change", () => newSearch());
+    filters.addEventListener("submit", (event) => {
+      event.preventDefault();
+      newSearch();
+    });
+    window.addEventListener("popstate", () => {
+      fromUrl();
+      newSearch(false);
+    });
+    more.addEventListener("click", () => loadPage());
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting && cursor !== null) loadPage();
+      }, { rootMargin: "400px" }).observe(sentinel);
+    }
 
-    async function search() {
-      const query = new URLSearchParams({ term });
-      if (cursor !== null) query.set("cursor", cursor);
+    // Grid or list, remembered across visits.
+    function setView(view) {
+      results.className = view;
+      for (const button of document.querySelectorAll("[data-view]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.view === view));
+      }
+      localStorage.setItem("view", view);
+    }
+    for (const button of document.querySelectorAll("[data-view]")) {
+      button.addEventListener("click", () => setView(button.dataset.view));
+    }
+    setView(localStorage.getItem("view") === "list" ? "list" : "grid");
+
+    // Suggestions as you type: titles matching the term, after a pause.
+
+    const suggestions = document.querySelector("#suggestions");
+    let active = -1;
+    let timer = null;
+    let asked = 0;
+
+    form.term.addEventListener("input", () => {
+      clearTimeout(timer);
+      const term = form.term.value.trim();
+      if (!term) return closeSuggestions();
+      timer = setTimeout(() => suggest(term), 200);
+    });
+
+    async function suggest(term) {
+      const mine = ++asked;
       let reply;
       try {
-        reply = await api("/search?" + query);
+        reply = await api("/search?" + new URLSearchParams({ term, limit: 5 }));
       } catch {
-        say(message, "Couldn't reach the shop.", true);
         return;
       }
-      if (!reply.ok) {
-        say(message, problemText(reply), true);
-        return;
-      }
-      for (const item of reply.data.items) results.append(result(item));
-      cursor = reply.data.nextCursor;
-      more.hidden = cursor === null;
-      say(message, results.children.length ? "" : "Nothing found.");
+      if (mine !== asked || !reply.ok) return;
+      active = -1;
+      suggestions.replaceChildren(...reply.data.items.map((item, i) =>
+        el("li", { id: `suggestion-${i}`, role: "option", "aria-selected": "false",
+                   onmousedown: (event) => {
+                     // Before the input's blur closes the list.
+                     event.preventDefault();
+                     location.href = `/items/${item.id}`;
+                   } },
+           el("span", {}, item.title), el("span", { className: "muted" }, pounds(item.price)))));
+      suggestions.dataset.ids = JSON.stringify(reply.data.items.map((item) => item.id));
+      const open = reply.data.items.length > 0;
+      suggestions.hidden = !open;
+      form.term.setAttribute("aria-expanded", String(open));
     }
 
-    function result(item) {
-      const li = document.createElement("li");
-      const title = document.createElement("span");
-      title.className = "title";
-      title.textContent = item.title;
-      const price = document.createElement("span");
-      price.className = "price";
-      price.textContent = pounds(item.price);
-      const quantity = document.createElement("input");
-      quantity.type = "number";
-      quantity.min = "1";
-      quantity.value = "1";
-      quantity.setAttribute("aria-label", "Quantity");
-      const buy = document.createElement("button");
-      buy.textContent = "Buy";
-      const status = document.createElement("p");
-      status.className = "status";
-      li.append(title, price, quantity, buy, status);
-
-      // One key per checkout attempt, kept for "Try again", as DESIGN.md's
-      // "Ordering flow" says, so a retry never orders twice.
-      let key = null;
-      buy.addEventListener("click", async () => {
-        if (!token()) {
-          goToLogin();
-          return;
-        }
-        key ??= crypto.randomUUID();
-        // The same key with another quantity would be a 422.
-        quantity.disabled = buy.disabled = true;
-        say(status, "Ordering…");
-        let reply;
-        try {
-          reply = await api("/orders", {
-            method: "POST",
-            auth: true,
-            headers: { "Idempotency-Key": key },
-            body: { itemId: item.id, quantity: Number(quantity.value) },
-          });
-        } catch {
-          reply = null;
-        }
-        buy.disabled = false;
-        if (reply === null || reply.status === 502) {
-          buy.textContent = "Try again";
-          say(status, reply ? problemText(reply) : "Couldn't reach the shop.", true);
-          return;
-        }
-        key = null;
-        quantity.disabled = false;
-        buy.textContent = "Buy";
-        if (reply.ok) {
-          const order = reply.data;
-          say(status, `Ordered: order ${order.id}, ${order.quantity} for ` +
-                      `${pounds(order.quantity * order.unitPrice)}, ${order.status}.`);
-        } else {
-          say(status, problemText(reply), true);
-        }
-      });
-      return li;
+    function closeSuggestions() {
+      clearTimeout(timer);
+      asked++;
+      suggestions.hidden = true;
+      form.term.setAttribute("aria-expanded", "false");
+      form.term.removeAttribute("aria-activedescendant");
+      active = -1;
     }
 
-    const start = new URLSearchParams(location.search).get("term");
-    if (start !== null) {
-      form.term.value = start;
-      form.requestSubmit();
+    function highlight(index) {
+      const options = suggestions.children;
+      if (!options.length) return;
+      active = (index + options.length) % options.length;
+      [...options].forEach((option, i) => option.setAttribute("aria-selected", String(i === active)));
+      form.term.setAttribute("aria-activedescendant", options[active].id);
     }
+
+    form.term.addEventListener("keydown", (event) => {
+      if (suggestions.hidden) return;
+      if (event.key === "ArrowDown") highlight(active + 1);
+      else if (event.key === "ArrowUp") highlight(active - 1);
+      else if (event.key === "Escape") closeSuggestions();
+      else if (event.key === "Enter" && active >= 0) {
+        location.href = `/items/${JSON.parse(suggestions.dataset.ids)[active]}`;
+      } else return;
+      event.preventDefault();
+    });
+    form.term.addEventListener("blur", closeSuggestions);
+
+    fromUrl();
+    newSearch(false);
   </script>
 </body>
 </html>

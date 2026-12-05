@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Item · tinyAmazon</title>
+  <link rel="stylesheet" href="/static/shop.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/">tinyAmazon</a></h1>
+    <nav></nav>
+  </header>
+  <main>
+    <p id="message" role="status"></p>
+    <article id="item" class="item-page skeleton" aria-busy="true">
+      <div class="gallery"><div class="main-image thumb"></div></div>
+      <div class="details"><div class="line"></div><div class="line short"></div></div>
+    </article>
+
+    <section id="reviews" hidden>
+      <h2>Reviews</h2>
+      <p id="rating-summary"></p>
+      <form id="review" class="stacked" hidden>
+        <fieldset class="star-input">
+          <legend>Your rating</legend>
+          <input type="radio" name="rating" value="5" id="star-5" aria-label="5 stars" required>
+          <label for="star-5">★</label>
+          <input type="radio" name="rating" value="4" id="star-4" aria-label="4 stars">
+          <label for="star-4">★</label>
+          <input type="radio" name="rating" value="3" id="star-3" aria-label="3 stars">
+          <label for="star-3">★</label>
+          <input type="radio" name="rating" value="2" id="star-2" aria-label="2 stars">
+          <label for="star-2">★</label>
+          <input type="radio" name="rating" value="1" id="star-1" aria-label="1 star">
+          <label for="star-1">★</label>
+        </fieldset>
+        <label>Your review <textarea name="body" rows="3"></textarea></label>
+        <div class="buttons"><button>Post review</button></div>
+        <p id="review-message" role="status"></p>
+      </form>
+      <p id="review-login" hidden><a href="/login">Log in</a> to review this item.</p>
+      <ul id="review-list"></ul>
+      <button id="more-reviews" class="secondary" hidden>More reviews</button>
+    </section>
+  </main>
+  <script type="module">
+    import { api, el, token, goToLogin, problemText, pounds, showNav, say, imageUrl,
+             thumbnail, stars, addToCart, heartButton, quantityPicker, toast } from "/static/shop.js";
+
+    showNav();
+    const id = Number(location.pathname.split("/").pop());
+    const message = document.querySelector("#message");
+    const article = document.querySelector("#item");
+    let reviewCursor = null;
+
+    async function load() {
+      let reply;
+      try {
+        reply = await api(`/items/${id}`);
+      } catch {
+        reply = null;
+      }
+      if (!reply || !reply.ok) {
+        if (reply?.status === 404) {
+          article.replaceWith(el("section", { className: "not-found" },
+            el("h2", {}, "This item isn't here"),
+            el("p", { className: "muted" }, "It may have been removed, or the link is wrong."),
+            el("a", { className: "button", href: "/" }, "Back to search")));
+          return;
+        }
+        article.remove();
+        say(message, reply ? problemText(reply) : "Couldn't reach the shop.", true);
+        return;
+      }
+      const item = reply.data;
+      document.title = `${item.title} · tinyAmazon`;
+      article.classList.remove("skeleton");
+      article.removeAttribute("aria-busy");
+      article.replaceChildren(gallery(item), details(item));
+      showRating(item.rating);
+      document.querySelector("#reviews").hidden = false;
+      loadReviews();
+    }
+
+    // The main image, and thumbnails that swap it, by click or arrow keys.
+    function gallery(item) {
+      const box = el("div", { className: "gallery" });
+      if (!item.images.length) {
+        box.append(el("div", { className: "main-image thumb placeholder" }, "No photos"));
+        return box;
+      }
+      const main = el("img", { className: "main-image", src: imageUrl(item.images[0]),
+                               alt: item.title });
+      const thumbs = el("div", { className: "thumbs", role: "group", "aria-label": "Photos" });
+      const show = (i) => {
+        main.src = imageUrl(item.images[i]);
+        [...thumbs.children].forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+      };
+      item.images.forEach((path, i) => {
+        const button = el("button", { type: "button", className: "thumb-button",
+                                      "aria-label": `Photo ${i + 1}`, onclick: () => show(i) },
+                          thumbnail(path));
+        button.addEventListener("keydown", (event) => {
+          const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+          if (!step) return;
+          const next = (i + step + item.images.length) % item.images.length;
+          show(next);
+          thumbs.children[next].focus();
+        });
+        thumbs.append(button);
+      });
+      box.append(main);
+      if (item.images.length > 1) box.append(thumbs);
+      show(0);
+      return box;
+    }
+
+    function details(item) {
+      let quantity = 1;
+      const soldOut = item.stock === 0;
+      const stock = soldOut ? "Sold out"
+        : item.stock <= 5 ? `Only ${item.stock} left` : `${item.stock} in stock`;
+      return el("div", { className: "details" },
+        el("h2", {}, item.title),
+        item.rating.count
+          ? el("a", { href: "#reviews", className: "rating-link" },
+               stars(item.rating.average), ` ${item.rating.count} review${item.rating.count === 1 ? "" : "s"}`)
+          : el("a", { href: "#reviews", className: "rating-link muted" }, "No reviews yet"),
+        el("p", { className: "big-price" }, pounds(item.price)),
+        el("p", { className: soldOut || item.stock <= 5 ? "stock low" : "stock" }, stock),
+        item.description ? el("p", {}, item.description) : null,
+        soldOut ? null : el("div", { className: "buy" },
+          quantityPicker(1, (q) => { quantity = q; }, 1, item.stock),
+          el("button", { type: "button", onclick: () => addToCart(item, quantity) }, "Add to cart"),
+          heartButton(item.id)));
+    }
+
+    function showRating(rating) {
+      document.querySelector("#rating-summary").replaceChildren(
+        rating.count ? stars(rating.average) : "",
+        rating.count ? ` ${rating.average} out of 5, from ${rating.count} review${rating.count === 1 ? "" : "s"}`
+                     : "No reviews yet.");
+    }
+
+    async function loadReviews() {
+      const q = reviewCursor === null ? "" : `?cursor=${reviewCursor}`;
+      let reply;
+      try {
+        reply = await api(`/items/${id}/reviews${q}`);
+      } catch {
+        return toast("Couldn't load the reviews.", true);
+      }
+      if (!reply.ok) return toast(problemText(reply), true);
+      const list = document.querySelector("#review-list");
+      for (const review of reply.data.reviews) list.append(reviewItem(review));
+      reviewCursor = reply.data.nextCursor;
+      document.querySelector("#more-reviews").hidden = reviewCursor === null;
+    }
+
+    function reviewItem(review) {
+      const helpful = el("button", { type: "button", className: "secondary small" });
+      let count = review.helpful;
+      const show = () => { helpful.textContent = `Helpful (${count})`; };
+      show();
+      // Counts at once, and takes it back if the server says no.
+      helpful.addEventListener("click", async () => {
+        if (!token()) return goToLogin();
+        helpful.disabled = true;
+        count++;
+        show();
+        let reply;
+        try {
+          reply = await api(`/reviews/${review.id}/helpful`, { method: "PUT", auth: true });
+        } catch {
+          reply = null;
+        }
+        if (reply?.ok) return;
+        count--;
+        show();
+        helpful.disabled = false;
+        toast(reply ? problemText(reply) : "Couldn't reach the shop.", true);
+      });
+      return el("li", { className: "review" },
+        el("p", {}, stars(review.rating), " ",
+           el("span", { className: "muted" }, new Date(review.createdAt * 1000).toLocaleDateString())),
+        review.body ? el("p", {}, review.body) : null,
+        helpful);
+    }
+
+    document.querySelector("#more-reviews").addEventListener("click", loadReviews);
+
+    const form = document.querySelector("#review");
+    if (token()) form.hidden = false;
+    else document.querySelector("#review-login").hidden = false;
+    document.querySelector("#review-login a").href = "/login?next=" + encodeURIComponent(location.pathname);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = document.querySelector("#review-message");
+      let reply;
+      try {
+        reply = await api("/reviews", { method: "POST", auth: true,
+          body: { itemId: id, rating: Number(form.rating.value), body: form.body.value } });
+      } catch {
+        return say(status, "Couldn't reach the shop.", true);
+      }
+      if (!reply.ok) return say(status, problemText(reply), true);
+      form.hidden = true;
+      document.querySelector("#review-list").prepend(reviewItem(reply.data));
+      toast("Thanks for your review.");
+      // The average includes it now.
+      const fresh = await api(`/items/${id}`).catch(() => null);
+      if (fresh?.ok) showRating(fresh.data.rating);
+    });
+
+    load();
+  </script>
+</body>
+</html>

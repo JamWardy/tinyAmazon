@@ -90,7 +90,7 @@ expiresAt, idempotencyKey, chargeId, createdAt}`.
 | `GET /search` | `200` | Results, perhaps none |
 | | `400` | A bad `limit` or `cursor` |
 | `POST /listings` | `201` | Created |
-| | `400` | A field missing, or a bad value such as a negative price |
+| | `400` | A field missing, or a bad value such as a price below 1p |
 | | `401` | No token, or a bad one (from the gateway) |
 | `GET /users/me/listings` | `200` | The user's listings, perhaps none |
 | | `400` | A bad `limit` or `cursor` |
@@ -181,7 +181,7 @@ CREATE TABLE orders (
 CREATE INDEX orders_item_expires ON orders (item_id, expires_at);
 ```
 
-Values such as a negative price or a `quantity` of 0 are rejected by
+Values such as a price below 1p or a `quantity` of 0 are rejected by
 the service with `400`, before any SQL runs.
 
 ## Queries
@@ -487,6 +487,9 @@ with bodies in the IETF draft's `application/health+json`.
 
 ## The frontend
 
+How the pages look and behave, for shoppers and sellers, is in
+`SHOP_UX.md`.
+
 Pages in the browser that call the API through the gateway, as a site
 on one origin calling an API on another does, with CORS between them.
 
@@ -496,12 +499,17 @@ on one origin calling an API on another does, with CORS between them.
   exactly. They call the API at `http://localhost:8000`.
 - Plain HTML, CSS and JavaScript with `fetch`: no libraries and no
   build step.
-- Three pages, as the API has no endpoint for one item or a user's
+- Four pages, as the API has no endpoint for one item or a user's
   orders:
   - `/`: search, with "More" for the next page, and a quantity and
     Buy on each result.
   - `/login`: log in, or sign up and then log in.
   - `/sell`: a new listing, showing the `Item` made.
+  - `/listings`: the user's own listings from `GET /users/me/listings`,
+    newest first, each with its title, description, price and stock
+    ("Sold out" at 0), and "More" for the next page. It sends a user
+    who isn't logged in to `/login`, as `/sell` does.
+- The nav has "Your listings", to `/listings`, only while logged in.
 - The JWT is kept in `localStorage`, so it survives a reload, and
   "Log out" removes it. Any script on the page can read it, so a
   cross-site scripting bug would leak it; an `HttpOnly` cookie would
@@ -511,7 +519,9 @@ on one origin calling an API on another does, with CORS between them.
   `Idempotency-Key` with `crypto.randomUUID()`. A network error or a
   `502` turns the button to "Try again", which sends the same key; any
   other reply ends that attempt, so the next Buy gets a new key.
-- An error shows its Problem Details `title` and `detail`.
+- An error shows the shop's own words for its `title`, as `SHOP_UX.md`
+  says, never the `detail`, which is written for API clients and names
+  ids.
 - They're also the pages `tinybrowser/` is built to show; how it works
   is in `tinybrowser/DESIGN.md`.
 

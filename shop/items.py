@@ -91,9 +91,10 @@ def listing_fields(body):
         fields["description"] = description
     if "price" in body:
         price = body["price"]
-        if not common.whole_number(price) or price > common.MAX_PRICE:
+        # From 1, as tinypay can't charge 0.
+        if not common.whole_number(price) or not 1 <= price <= common.MAX_PRICE:
             raise InvalidListing(f"The price must be a whole number of "
-                                 f"pence, from 0 to {common.MAX_PRICE}.")
+                                 f"pence, from 1 to {common.MAX_PRICE}.")
         fields["price"] = price
     if "stock" in body:
         if not common.whole_number(body["stock"]):

@@ -26,3 +26,29 @@ def login(request):
 @app.route("/sell")
 def sell(request):
     return send_file(request, app.static_folder, "sell.html")
+
+
+@app.route("/listings")
+def listings(request):
+    return send_file(request, app.static_folder, "listings.html")
+
+
+@app.route("/items/<int:id>")
+def item(request, id):
+    # The page reads the id from its own URL.
+    return send_file(request, app.static_folder, "item.html")
+
+
+@app.route("/checkout")
+def checkout(request):
+    return send_file(request, app.static_folder, "checkout.html")
+
+
+@app.route("/orders")
+def orders(request):
+    return send_file(request, app.static_folder, "orders.html")
+
+
+@app.route("/wishlist")
+def wishlist(request):
+    return send_file(request, app.static_folder, "wishlist.html")

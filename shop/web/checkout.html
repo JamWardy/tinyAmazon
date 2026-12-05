@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkout · tinyAmazon</title>
+  <link rel="stylesheet" href="/static/shop.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/">tinyAmazon</a></h1>
+    <nav></nav>
+  </header>
+  <main>
+    <h2>Checkout</h2>
+    <ol id="steps" class="steps" aria-label="Checkout steps"></ol>
+    <div class="checkout-layout">
+      <div>
+        <section id="step" aria-live="polite" tabindex="-1"></section>
+        <p id="message" role="status"></p>
+      </div>
+      <aside id="summary" class="panel summary" aria-label="Order summary" hidden></aside>
+    </div>
+  </main>
+  <script type="module">
+    import { api, el, token, goToLogin, problemText, pounds, showNav, say, thumbnail,
+             cart, cartTotal, setQuantity, refreshCart, clearCart, quantityPicker, freshItems,
+             removeLine, keepingFocus } from "/static/shop.js";
+
+    showNav();
+    const STEPS = [["cart", "Cart"], ["address", "Address"], ["review", "Review"],
+                   ["pay", "Pay"], ["done", "Done"]];
+    const section = document.querySelector("#step");
+    const message = document.querySelector("#message");
+    const summary = document.querySelector("#summary");
+    // The items as last fetched, by id, for the Cart step's stock marks.
+    let fresh = null;
+    let checking = false;
+
+    // What's been typed, kept for the tab, so Back and a reload keep it.
+    const state = JSON.parse(sessionStorage.getItem("checkout") ?? "{}");
+    state.address ??= { name: "", line1: "", city: "", postcode: "" };
+    const keep = () => sessionStorage.setItem("checkout", JSON.stringify(state));
+
+    function current() {
+      const step = new URLSearchParams(location.search).get("step");
+      return STEPS.some(([name]) => name === step) ? step : "cart";
+    }
+
+    // Forward is a new history entry, so the browser's Back returns a step.
+    function go(step, replace = false) {
+      const url = step === "cart" ? "/checkout" : `/checkout?step=${step}`;
+      history[replace ? "replaceState" : "pushState"](null, "", url);
+      draw();
+    }
+    window.addEventListener("popstate", draw);
+
+    function drawSteps(step) {
+      const at = STEPS.findIndex(([name]) => name === step);
+      document.querySelector("#steps").replaceChildren(...STEPS.map(([, label], i) =>
+        el("li", { className: i < at ? "done" : i === at ? "current" : "",
+                   "aria-current": i === at ? "step" : "false" }, label)));
+    }
+
+    function draw() {
+      let step = current();
+      say(message, "");
+      // Steps that need something before them send the user back to it.
+      if (step !== "done" && !cart().length) step = "cart";
+      if (["address", "review", "pay"].includes(step) && !token()) return goToLogin();
+      if (["review", "pay"].includes(step) && !addressComplete()) step = "address";
+      if (step === "done" && !state.order) step = "cart";
+      if (step !== current()) history.replaceState(null, "", step === "cart" ? "/checkout" : `/checkout?step=${step}`);
+      drawSteps(step);
+      drawSummary(["address", "review", "pay"].includes(step));
+      ({ cart: drawCart, address: drawAddress, review: drawReview, pay: drawPay, done: drawDone })[step]();
+    }
+
+    // The items and total, beside every step from Address on.
+    function drawSummary(show) {
+      summary.hidden = !show;
+      if (!show) return;
+      const lines = cart();
+      summary.replaceChildren(
+        el("h3", {}, "Your order"),
+        el("ul", { className: "summary-lines" }, ...lines.map((line) => el("li", {},
+          el("span", {}, `${line.quantity} × ${line.title}`),
+          el("span", {}, pounds(line.price * line.quantity))))),
+        el("p", { className: "total" }, el("span", {}, "Total"), el("span", {}, pounds(cartTotal(lines)))));
+    }
+
+    // What's wrong with the line, from the items as last fetched, or null.
+    function problem(line) {
+      if (!fresh) return null;
+      const item = fresh[line.itemId];
+      if (!item) return "No longer listed";
+      if (item.stock === 0) return "Sold out";
+      if (item.stock < line.quantity) return `Only ${item.stock} left`;
+      return null;
+    }
+
+    function addressComplete() {
+      return Object.values(state.address).every((value) => value.trim());
+    }
+
+    function drawCart() {
+      keepingFocus(section, drawCartLines);
+      // Stock as it is now, so a line over it is marked here, not at Review.
+      if (fresh === null && !checking && cart().length) {
+        checking = true;
+        freshItems().then((items) => {
+          fresh = items;
+          refreshCart(items);
+          if (current() === "cart") keepingFocus(section, drawCartLines);
+        }).catch(() => say(message, "Couldn't check stock just now.", true));
+      }
+    }
+
+    function drawCartLines() {
+      const lines = cart();
+      if (!lines.length) {
+        section.replaceChildren(el("p", {}, "Your cart is empty. ", el("a", { href: "/" }, "Find something")));
+        return;
+      }
+      section.replaceChildren(
+        el("ul", { className: "lines" }, ...lines.map((line) => {
+          const wrong = problem(line);
+          return el("li", { "data-item": line.itemId },
+            thumbnail(line.image),
+            el("div", { className: "line-title" },
+               el("a", { href: `/items/${line.itemId}` }, line.title),
+               wrong ? el("p", { className: "stock low" }, wrong) : null),
+            el("div", { className: "line-qty" },
+               quantityPicker(line.quantity, (q) => { setQuantity(line.itemId, q); drawCart(); },
+                              1, line.stock)),
+            el("span", { className: "line-price" }, pounds(line.price * line.quantity)),
+            el("button", { type: "button", name: "remove", className: "icon line-remove",
+                           "aria-label": `Remove ${line.title}`,
+                           onclick: () => { removeLine(line.itemId); draw(); } }, "✕"));
+        })),
+        el("p", { className: "total" }, `Total: ${pounds(cartTotal(lines))}`),
+        el("div", { className: "buttons" },
+           el("button", { type: "button", onclick: () => go("address") }, "Continue")));
+    }
+
+    function drawAddress() {
+      const field = (name, label, autocomplete) => el("label", {}, label,
+        el("input", { name, value: state.address[name], required: true, autocomplete,
+                      oninput: (event) => { state.address[name] = event.target.value; keep(); } }));
+      const form = el("form", { className: "stacked", noValidate: false },
+        field("name", "Full name", "name"),
+        field("line1", "Address", "address-line1"),
+        field("city", "Town or city", "address-level2"),
+        field("postcode", "Postcode", "postal-code"),
+        el("div", { className: "buttons" },
+           el("button", { type: "button", className: "secondary", onclick: () => history.back() }, "Back"),
+           el("button", {}, "Continue")));
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        go("review");
+      });
+      section.replaceChildren(form);
+      form.querySelector("input").focus();
+    }
+
+    async function drawReview() {
+      section.replaceChildren(el("p", { className: "muted" }, "Checking prices and stock…"));
+      // Prices and stock as they are now, not as they were when added.
+      try {
+        fresh = await freshItems();
+      } catch {
+        return say(message, "Couldn't reach the shop.", true);
+      }
+      refreshCart(fresh);
+      drawSummary(true);
+      const lines = cart();
+      const problems = lines.flatMap((line) => {
+        const wrong = problem(line);
+        return wrong ? [`${line.title}: ${wrong.toLowerCase()}.`] : [];
+      });
+      const a = state.address;
+      section.replaceChildren(
+        el("h3", {}, "Deliver to"),
+        el("address", {}, a.name, el("br"), a.line1, el("br"), a.city, el("br"), a.postcode),
+        ...(problems.length ? [el("ul", { className: "error" }, ...problems.map((p) => el("li", {}, p)))] : []),
+        el("div", { className: "buttons" },
+           el("button", { type: "button", className: "secondary", onclick: () => history.back() }, "Back"),
+           problems.length
+             ? el("button", { type: "button", onclick: () => go("cart") }, "Fix the cart")
+             : el("button", { type: "button", onclick: () => go("pay") }, "Continue to payment")));
+    }
+
+    // The order the cart and address make, as POST /orders takes it.
+    function orderBody() {
+      return { lines: cart().map((l) => ({ itemId: l.itemId, quantity: l.quantity })),
+               address: state.address };
+    }
+
+    function drawPay() {
+      const body = orderBody();
+      // One key per order attempt, kept for "Try again", as DESIGN.md's
+      // "Ordering flow" says; a changed cart or address is a new attempt.
+      const sent = JSON.stringify(body);
+      if (state.attempt?.body !== sent) state.attempt = { body: sent, key: crypto.randomUUID() };
+      keep();
+      const pay = el("button", { type: "button" }, `Pay ${pounds(cartTotal())}`);
+      const back = el("button", { type: "button", className: "secondary",
+                                  onclick: () => history.back() }, "Back");
+      pay.addEventListener("click", async () => {
+        pay.disabled = back.disabled = true;
+        say(message, "Paying…");
+        let reply;
+        try {
+          reply = await api("/orders", { method: "POST", auth: true,
+            headers: { "Idempotency-Key": state.attempt.key }, body });
+        } catch {
+          reply = null;
+        }
+        pay.disabled = back.disabled = false;
+        if (reply === null || reply.status === 502) {
+          pay.textContent = "Try again";
+          return say(message, reply ? problemText(reply) : "Couldn't reach the shop.", true);
+        }
+        // Any other reply ends this attempt.
+        delete state.attempt;
+        if (!reply.ok) {
+          keep();
+          pay.textContent = `Pay ${pounds(cartTotal())}`;
+          return say(message, problemText(reply), true);
+        }
+        state.order = reply.data;
+        keep();
+        clearCart();
+        // Done replaces Pay, so Back can't land on paying again.
+        go("done", true);
+      });
+      const a = state.address;
+      section.replaceChildren(
+        el("h3", {}, "Pay"),
+        el("p", {}, "This is a toy shop: no card is needed, and nothing is really charged."),
+        el("p", { className: "muted" }, `Delivering to ${a.name}, ${a.line1}, ${a.city}, ${a.postcode}.`),
+        el("div", { className: "buttons" }, back, pay));
+    }
+
+    function drawDone() {
+      const order = state.order;
+      const count = order.lines.reduce((sum, l) => sum + l.quantity, 0);
+      section.replaceChildren(
+        el("h3", {}, `Thank you: order ${order.id} is ${order.status.toLowerCase()}.`),
+        el("p", {}, `${count} item${count === 1 ? "" : "s"}, ${pounds(order.total)}, to ${order.address.name}, ${order.address.postcode}.`),
+        el("p", {}, el("a", { href: "/orders" }, "See your orders"), " · ", el("a", { href: "/" }, "Keep shopping")));
+      // A new checkout starts empty, but keeps the address.
+      delete state.order;
+      keep();
+    }
+
+    draw();
+  </script>
+</body>
+</html>

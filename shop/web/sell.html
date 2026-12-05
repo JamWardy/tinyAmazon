@@ -15,20 +15,67 @@
     <h2>Sell something</h2>
     <form id="sell" class="stacked">
       <label>Title <input name="title" required></label>
-      <label>Description <textarea name="description" rows="3"></textarea></label>
-      <label>Price (£) <input name="price" type="number" min="0" step="0.01" required></label>
+      <label>Description (optional) <textarea name="description" rows="3"></textarea></label>
+      <label>Price (£) <input name="price" type="number" min="0.01" step="0.01" required></label>
       <label>Stock <input name="stock" type="number" min="0" step="1" value="1" required></label>
+      <div id="drop" class="drop-zone">
+        <p>Drag photos here, or <label class="link"><input name="photos" type="file"
+          accept="image/jpeg,image/png,image/gif,image/webp" multiple class="visually-hidden">choose files</label>.
+          The first is the main photo; up to 1 MB each.</p>
+        <ol id="previews" class="photo-list" aria-label="Photos to upload"></ol>
+      </div>
       <div class="buttons"><button>List it</button></div>
     </form>
-    <p id="message"></p>
+    <p id="message" role="status"></p>
   </main>
   <script type="module">
-    import { api, token, goToLogin, problemText, pounds, showNav, say } from "/static/shop.js";
+    import { api, el, token, goToLogin, problemText, pounds, showNav, say, toast } from "/static/shop.js";
+    import { photoList } from "/static/photos.js";
 
     showNav();
     if (!token()) goToLogin();
     const form = document.querySelector("#sell");
     const message = document.querySelector("#message");
+    const drop = document.querySelector("#drop");
+    const MAX_BYTES = 1024 * 1024;
+    // The photos chosen, in order, as {file, url}, before any is uploaded.
+    let photos = [];
+    const previews = photoList(document.querySelector("#previews"), {
+      get: () => photos,
+      set: (next) => { photos = next; },
+      src: (photo) => photo.url,
+      onRemove: (photo) => URL.revokeObjectURL(photo.url),
+    });
+
+    function addFiles(files) {
+      for (const file of files) {
+        if (!file.type.startsWith("image/")) toast(`${file.name} isn't an image.`, true);
+        else if (file.size > MAX_BYTES) toast(`${file.name} is over 1 MB.`, true);
+        else photos.push({ file, url: URL.createObjectURL(file) });
+      }
+      previews.draw();
+    }
+
+    form.photos.addEventListener("change", () => {
+      addFiles(form.photos.files);
+      form.photos.value = "";
+    });
+    drop.addEventListener("dragover", (event) => {
+      // Only files dropped from outside, not the previews being reordered.
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      drop.classList.add("over");
+    });
+    // dragend too, as a preview's own drop stops the event reaching here.
+    for (const name of ["dragleave", "dragend"]) {
+      drop.addEventListener(name, () => drop.classList.remove("over"));
+    }
+    drop.addEventListener("drop", (event) => {
+      drop.classList.remove("over");
+      if (!event.dataTransfer.files.length) return;
+      event.preventDefault();
+      addFiles(event.dataTransfer.files);
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -39,21 +86,44 @@
         stock: Number(form.stock.value),
       };
       if (form.description.value) listing.description = form.description.value;
+      const button = form.querySelector("button:not([type])");
+      button.disabled = true;
       let reply;
       try {
         reply = await api("/listings", { method: "POST", auth: true, body: listing });
       } catch {
-        say(message, "Couldn't reach the shop.", true);
-        return;
+        button.disabled = false;
+        return say(message, "Couldn't reach the shop.", true);
       }
       if (!reply.ok) {
-        say(message, problemText(reply), true);
-        return;
+        button.disabled = false;
+        return say(message, problemText(reply), true);
       }
       const item = reply.data;
-      say(message, `Listed: item ${item.id}, “${item.title}”, ${pounds(item.price)}, ` +
-                   `${item.stock} in stock.`);
+      // In order, so the first chosen is the main one.
+      let failed = 0;
+      for (const [i, photo] of photos.entries()) {
+        say(message, `Uploading photo ${i + 1} of ${photos.length}…`);
+        try {
+          const up = await api(`/listings/${item.id}/images`, { method: "POST", auth: true, body: photo.file });
+          if (!up.ok) {
+            failed++;
+            toast(`${photo.file.name}: ${problemText(up)}`, true);
+          }
+        } catch {
+          failed++;
+        }
+      }
+      message.replaceChildren(
+        `Listed: “${item.title}”, ${pounds(item.price)}, ${item.stock} in stock` +
+        (failed ? `; ${failed} photo${failed === 1 ? "" : "s"} didn't upload. ` : ". "),
+        el("a", { href: `/items/${item.id}` }, "See it"));
+      message.classList.toggle("error", failed > 0);
+      for (const photo of photos) URL.revokeObjectURL(photo.url);
+      photos = [];
+      previews.draw();
       form.reset();
+      button.disabled = false;
     });
   </script>
 </body>

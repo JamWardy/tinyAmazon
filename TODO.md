@@ -202,6 +202,34 @@ The docs:
       `tinygateway/` and the rest) so a person can read it. They're
       written for agents for now: long, dense and hard to follow.
 
+The shop's UX: the fixes from the critique in
+`.impeccable/critique/2026-12-03T17-44-03Z__shop-web.md` (F1–F40) and
+the spacing problems S1–S6, as `SHOP_UX.md` describes:
+
+- [x] Cart and checkout: cart button outside the nav (F1), stock on cart
+      lines and a fresh check on the Cart step (F2, F3), focus kept after
+      − and + (F5), an order summary beside each step from Address on
+      (F15, S6), stepper and line layout on phones (F16, F38, F39, S4),
+      a fixed price column (S5)
+- [x] Accessibility: the cart drawer as a modal `<dialog>` (F4),
+      sold-out contrast (F6), input borders (F7), file chooser focus
+      (F8), login errors announced (F27), the saved heart's colour
+      (F33), placeholder text contrast (F40)
+- [x] Phone layout: item image height (F13), filters folded away (F14),
+      dashboard stock labels (F19), menu toggle and closing (F29, F30),
+      Saved grid overflow (S3)
+- [x] Spacing and weight: outline card buttons (F9), the empty sales
+      chart and its labels (F20), dashboard action gaps (F22, S1), Saved
+      card buttons (S2)
+- [x] Wording and empty states: F11, F17, F18, F23, F24, F28, F31, F32,
+      F34, F35, F36
+- [x] Newest first by default (F10)
+- [x] The logged-in email in the nav, and no seller or reviewer ids
+      (F12)
+- [x] Add photos from "Your listings" (F21)
+- [x] Prices from 1p, in `shop/items.py` and the pages (F25)
+- [x] "Your listings" in the nav, and its empty state (F37)
+
 The shop and the database:
 
 - [ ] The rest of `tinysql/TODO.md`: foreign keys, `JOIN`, ...
@@ -217,7 +245,7 @@ The shop and the database:
         `limit` and `cursor` checks with `shop/search.py` through
         `shop/common.py`
   - [x] `location = /users/me/listings` in `shop/gateway.conf`
-  - [ ] The `/listings` page: `shop/web/listings.html`, its route in
+  - [x] The `/listings` page: `shop/web/listings.html`, its route in
         `shop/frontend.py`, and "My listings" in `shop/web/shop.js`'s
         nav
   - [ ] Try it by hand: in Chrome and in `tinybrowser/`, logged in as

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your listings · tinyAmazon</title>
+  <link rel="stylesheet" href="/static/shop.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/">tinyAmazon</a></h1>
+    <nav></nav>
+  </header>
+  <main>
+    <h2>Your listings</h2>
+    <p id="message" role="status"></p>
+
+    <section id="sales" class="panel">
+      <h3>Sales, last 30 days</h3>
+      <p id="sales-total" class="muted">Loading…</p>
+      <div id="chart" hidden>
+        <p id="chart-peak" class="muted small-text"></p>
+        <div id="chart-bars"></div>
+        <p class="chart-dates muted small-text"><span id="chart-from"></span><span id="chart-to"></span></p>
+      </div>
+    </section>
+
+    <section id="low-stock" class="panel warning" hidden>
+      <h3>Low stock</h3>
+      <ul></ul>
+    </section>
+
+    <section>
+      <h3>Listings</h3>
+      <table id="listings">
+        <thead>
+          <tr><th scope="col" class="cell-thumb"><span class="visually-hidden">Photo</span></th>
+              <th scope="col" class="cell-title">Title</th>
+              <th scope="col" class="cell-price">Price</th><th scope="col" class="cell-stock">Stock</th>
+              <th scope="col" class="actions"><span class="visually-hidden">Actions</span></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+  <script type="module">
+    import { api, el, token, goToLogin, problemText, pounds, showNav, say, thumbnail,
+             imageUrl, toast } from "/static/shop.js";
+    // Sell's checks for a photo, shared so both pages refuse the same files.
+    const MAX_BYTES = 1024 * 1024;
+    import { photoList } from "/static/photos.js";
+
+    showNav();
+    const message = document.querySelector("#message");
+    const body = document.querySelector("#listings tbody");
+    // Low stock is this many or fewer.
+    const LOW = 5;
+    let items = [];
+
+    async function loadListings() {
+      // shortcut: every page at once, so low stock covers every listing;
+      // page it if a seller has thousands.
+      items = [];
+      let cursor = null;
+      do {
+        const q = cursor === null ? "" : `?cursor=${cursor}`;
+        let reply;
+        try {
+          reply = await api("/users/me/listings" + q, { auth: true });
+        } catch {
+          return say(message, "Couldn't reach the shop.", true);
+        }
+        if (!reply.ok) return say(message, problemText(reply), true);
+        items.push(...reply.data.items);
+        cursor = reply.data.nextCursor;
+      } while (cursor !== null);
+      drawListings();
+    }
+
+    function drawListings() {
+      body.replaceChildren(...items.map(row));
+      if (!items.length) {
+        body.append(el("tr", {}, el("td", { colSpan: 5 }, "You haven't listed anything yet. ",
+                                    el("a", { href: "/sell" }, "Sell something"))));
+      }
+      const low = items.filter((item) => item.stock <= LOW);
+      const box = document.querySelector("#low-stock");
+      box.hidden = !low.length;
+      box.querySelector("ul").replaceChildren(...low.map((item) => el("li", {},
+        item.title, ": ", item.stock === 0 ? "sold out" : `${item.stock} left`, " ",
+        el("button", { type: "button", className: "secondary small", onclick: () => {
+          const tr = body.querySelector(`tr[data-item="${item.id}"]`);
+          if (tr) edit(tr, item, "stock");
+        } }, "Update stock"))));
+    }
+
+    // A listing's row, and below it a hidden row for its photos.
+    function row(item) {
+      const tr = el("tr", { "data-item": item.id },
+        el("td", { className: "cell-thumb" }, thumbnail(item.images[0])),
+        el("td", { className: "cell-title" }, el("a", { href: `/items/${item.id}` }, item.title),
+           item.description ? el("p", { className: "muted" }, item.description) : null),
+        el("td", { className: "cell-price", "data-label": "Price" }, pounds(item.price)),
+        el("td", { className: item.stock <= LOW ? "cell-stock low" : "cell-stock", "data-label": "Stock" },
+           item.stock === 0 ? "Sold out" : String(item.stock)),
+        el("td", { className: "actions" },
+           el("button", { type: "button", className: "secondary small", onclick: () => edit(tr, item) }, "Edit"),
+           el("button", { type: "button", className: "secondary small",
+                          "aria-expanded": "false", onclick: (event) => togglePhotos(tr, item, event.target) },
+              `Photos (${item.images.length})`)));
+      return tr;
+    }
+
+    // Turns the row into a form, in place. Enter saves; Escape cancels.
+    // focus names the field to start in.
+    function edit(tr, item, focus = "title") {
+      const input = (name, label, value, props = {}) =>
+        el("input", { name, value, "aria-label": label, ...props });
+      const title = input("title", "Title", item.title, { required: true });
+      const description = el("textarea", { name: "description", rows: 2, "aria-label": "Description",
+                                           placeholder: "Description (optional)" });
+      description.value = item.description ?? "";
+      const price = input("price", "Price (£)", (item.price / 100).toFixed(2),
+                          { type: "number", min: "0.01", step: "0.01" });
+      const stock = input("stock", "Stock", String(item.stock), { type: "number", min: "0", step: "1" });
+      // The edit row, not tr: tr is already out of the page.
+      const cancel = () => editing.replaceWith(row(item));
+      const save = async () => {
+        const changes = {};
+        if (title.value !== item.title) changes.title = title.value;
+        if (description.value !== (item.description ?? "")) changes.description = description.value || null;
+        const pence = Math.round(Number(price.value) * 100);
+        if (pence !== item.price) changes.price = pence;
+        if (Number(stock.value) !== item.stock) changes.stock = Number(stock.value);
+        if (!Object.keys(changes).length) return cancel();
+        let reply;
+        try {
+          reply = await api(`/listings/${item.id}`, { method: "PATCH", auth: true, body: changes });
+        } catch {
+          return toast("Couldn't reach the shop.", true);
+        }
+        if (!reply.ok) return toast(problemText(reply), true);
+        Object.assign(item, reply.data);
+        drawListings();
+        toast(`Saved “${item.title}”.`);
+      };
+      const editing = el("tr", { className: "editing", "data-item": item.id },
+        el("td", { className: "cell-thumb" }, thumbnail(item.images[0])),
+        el("td", { className: "cell-title" }, title, description),
+        el("td", { className: "cell-price", "data-label": "Price (£)" }, price),
+        el("td", { className: "cell-stock", "data-label": "Stock" }, stock),
+        el("td", { className: "actions" },
+           el("button", { type: "button", onclick: save }, "Save"),
+           el("button", { type: "button", className: "secondary", onclick: cancel }, "Cancel")));
+      editing.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") cancel();
+        else if (event.key === "Enter" && event.target.tagName === "INPUT") save();
+      });
+      tr.replaceWith(editing);
+      editing.querySelector(`[name="${focus}"]`).focus();
+    }
+
+    function togglePhotos(tr, item, button) {
+      const open = tr.nextElementSibling?.classList.contains("photos-row");
+      if (open) {
+        tr.nextElementSibling.remove();
+        button.setAttribute("aria-expanded", "false");
+        return;
+      }
+      button.setAttribute("aria-expanded", "true");
+      let order = [...item.images];
+      const saveButton = el("button", { type: "button", className: "small", disabled: true }, "Save order");
+      const list = el("ol", { className: "photo-list" });
+      photoList(list, { get: () => order, set: (next) => { order = next; }, src: imageUrl,
+                        onChange: () => { saveButton.disabled = false; } });
+      saveButton.addEventListener("click", async () => {
+        let reply;
+        try {
+          reply = await api(`/listings/${item.id}/images`, { method: "PUT", auth: true, body: { images: order } });
+        } catch {
+          return toast("Couldn't reach the shop.", true);
+        }
+        if (!reply.ok) return toast(problemText(reply), true);
+        Object.assign(item, reply.data);
+        drawListings();
+        toast("Photo order saved.");
+      });
+      tr.after(el("tr", { className: "photos-row" }, el("td", { colSpan: 5 },
+        item.images.length ? list : el("p", { className: "muted" }, "No photos yet."),
+        item.images.length > 1 ? saveButton : null,
+        addPhotos(item))));
+    }
+
+    // A drop zone that uploads photos straight to the listing, after its
+    // others, as Sell does for a new one.
+    function addPhotos(item) {
+      const input = el("input", { type: "file", multiple: true, className: "visually-hidden",
+                                  accept: "image/jpeg,image/png,image/gif,image/webp" });
+      const zone = el("div", { className: "drop-zone" },
+        el("p", {}, "Drag photos here, or ", el("label", { className: "link" }, input, "choose files"),
+           ". Up to 1 MB each."));
+      const upload = async (files) => {
+        let added = 0;
+        for (const file of files) {
+          if (!file.type.startsWith("image/")) { toast(`${file.name} isn't an image.`, true); continue; }
+          if (file.size > MAX_BYTES) { toast(`${file.name} is over 1 MB.`, true); continue; }
+          let reply;
+          try {
+            reply = await api(`/listings/${item.id}/images`, { method: "POST", auth: true, body: file });
+          } catch {
+            toast("Couldn't reach the shop.", true);
+            break;
+          }
+          if (!reply.ok) { toast(`${file.name}: ${problemText(reply)}`, true); continue; }
+          Object.assign(item, reply.data);
+          added++;
+        }
+        if (!added) return;
+        drawListings();
+        const tr = body.querySelector(`tr[data-item="${item.id}"]`);
+        togglePhotos(tr, item, tr.querySelector("[aria-expanded]"));
+        toast(`Added ${added} photo${added === 1 ? "" : "s"}.`);
+      };
+      input.addEventListener("change", () => upload([...input.files]));
+      zone.addEventListener("dragover", (event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        zone.classList.add("over");
+      });
+      zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+      zone.addEventListener("drop", (event) => {
+        zone.classList.remove("over");
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        upload([...event.dataTransfer.files]);
+      });
+      return zone;
+    }
+
+    // Revenue each day, as bars, drawn as SVG.
+    async function loadSales() {
+      let reply;
+      try {
+        reply = await api("/users/me/sales?days=30", { auth: true });
+      } catch {
+        reply = null;
+      }
+      const total = document.querySelector("#sales-total");
+      if (!reply || !reply.ok) return say(total, reply ? problemText(reply) : "Couldn't reach the shop.", true);
+      const days = reply.data.days;
+      const revenue = days.reduce((sum, d) => sum + d.revenue, 0);
+      const units = days.reduce((sum, d) => sum + d.units, 0);
+      if (!revenue) {
+        total.textContent = "No sales in the last 30 days.";
+        return;
+      }
+      total.textContent = `${pounds(revenue)} from ${units} item${units === 1 ? "" : "s"} sold.`;
+      // Labels as HTML, so they stay text-sized whatever the chart's width.
+      document.querySelector("#chart-peak").textContent =
+        `Top day ${pounds(Math.max(...days.map((d) => d.revenue)))}`;
+      document.querySelector("#chart-from").textContent = days[0].date;
+      document.querySelector("#chart-to").textContent = days.at(-1).date;
+      document.querySelector("#chart-bars").replaceChildren(chart(days));
+      document.querySelector("#chart").hidden = false;
+    }
+
+    function chart(days) {
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = (tag, attrs = {}) => {
+        const node = document.createElementNS(NS, tag);
+        for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+        return node;
+      };
+      const width = 600, height = 160, gap = 2;
+      const top = Math.max(...days.map((d) => d.revenue), 1);
+      const bar = width / days.length;
+      // Stretched to the box's width at a fixed height, so it stays short.
+      const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", role: "img",
+                                "aria-label": `Revenue each day from ${days[0].date} to ${days.at(-1).date}` });
+      days.forEach((day, i) => {
+        const h = (day.revenue / top) * height;
+        const rect = svg("rect", { x: i * bar + gap / 2, y: height - h, width: bar - gap,
+                                   height: Math.max(h, day.revenue ? 1 : 0), class: "bar" });
+        const tip = svg("title");
+        tip.textContent = `${day.date}: ${pounds(day.revenue)}, ${day.units} sold`;
+        rect.append(tip);
+        root.append(rect);
+      });
+      root.append(svg("line", { x1: 0, x2: width, y1: height, y2: height, class: "axis" }));
+      return root;
+    }
+
+    if (token()) {
+      loadListings();
+      loadSales();
+    } else {
+      goToLogin();
+    }
+  </script>
+</body>
+</html>

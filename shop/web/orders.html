@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your orders · tinyAmazon</title>
+  <link rel="stylesheet" href="/static/shop.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/">tinyAmazon</a></h1>
+    <nav></nav>
+  </header>
+  <main>
+    <h2>Your orders</h2>
+    <p id="message" role="status"></p>
+    <ul id="orders"></ul>
+    <button id="more" class="secondary" hidden>More</button>
+  </main>
+  <script type="module">
+    import { api, el, token, goToLogin, problemText, pounds, showNav, say, thumbnail,
+             addToCart, skeletons } from "/static/shop.js";
+
+    showNav();
+    const list = document.querySelector("#orders");
+    const more = document.querySelector("#more");
+    const message = document.querySelector("#message");
+    let cursor = null;
+
+    // DESIGN.md's statuses; a PENDING order past its time is expired, as
+    // expiry is worked out when read.
+    function status(order) {
+      if (order.status === "PENDING" && order.expiresAt * 1000 < Date.now()) return "EXPIRED";
+      return order.status;
+    }
+
+    async function load() {
+      const q = cursor === null ? "" : `?cursor=${cursor}`;
+      if (cursor === null) list.replaceChildren(...skeletons(3, "order"));
+      let reply;
+      try {
+        reply = await api("/users/me/orders" + q, { auth: true });
+      } catch {
+        reply = null;
+      }
+      if (cursor === null) list.replaceChildren();
+      if (!reply || !reply.ok) {
+        return say(message, reply ? problemText(reply) : "Couldn't reach the shop.", true);
+      }
+      for (const order of reply.data.orders) list.append(orderItem(order));
+      cursor = reply.data.nextCursor;
+      more.hidden = cursor === null;
+      if (list.children.length) say(message, "");
+      else message.replaceChildren("You haven't ordered anything yet. ", el("a", { href: "/" }, "Start shopping"));
+    }
+
+    function orderItem(order) {
+      const shown = status(order);
+      const date = new Date(order.createdAt * 1000).toLocaleDateString();
+      const count = order.lines.reduce((sum, l) => sum + l.quantity, 0);
+      const a = order.address;
+      return el("li", {}, el("details", { className: "order" },
+        el("summary", {},
+           el("span", {}, `Order ${order.id}`),
+           el("span", { className: "muted" }, date),
+           el("span", { className: `badge status-${shown.toLowerCase()}` }, shown),
+           el("span", {}, `${count} item${count === 1 ? "" : "s"}, ${pounds(order.total)}`)),
+        el("ul", { className: "lines" }, ...order.lines.map((line) => el("li", {},
+          thumbnail(line.image),
+          el("div", { className: "line-title" },
+             line.title ? el("a", { href: `/items/${line.itemId}` }, line.title)
+                        : el("span", { className: "muted" }, "An item no longer listed")),
+          el("span", { className: "line-qty muted" }, `${line.quantity} × ${pounds(line.unitPrice)}`),
+          el("span", { className: "line-price" }, pounds(line.quantity * line.unitPrice))))),
+        el("p", { className: "muted" }, `To ${a.name}, ${a.line1}, ${a.city}, ${a.postcode}`),
+        el("button", { type: "button", onclick: () => {
+          // At the prices paid; checkout fetches today's.
+          for (const line of order.lines) {
+            if (line.title) addToCart({ id: line.itemId, title: line.title, price: line.unitPrice,
+                                        image: line.image }, line.quantity);
+          }
+        } }, "Buy again")));
+    }
+
+    more.addEventListener("click", load);
+    if (token()) load();
+    else goToLogin();
+  </script>
+</body>
+</html>

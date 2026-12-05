@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saved · tinyAmazon</title>
+  <link rel="stylesheet" href="/static/shop.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/">tinyAmazon</a></h1>
+    <nav></nav>
+  </header>
+  <main>
+    <h2>Saved for later</h2>
+    <div id="message" role="status"></div>
+    <ul id="saved" class="grid saved"></ul>
+  </main>
+  <script type="module">
+    import { api, el, token, goToLogin, problemText, pounds, showNav, say, thumbnail,
+             addToCart, setSaved, skeletons, toast } from "/static/shop.js";
+
+    showNav();
+    const list = document.querySelector("#saved");
+    const message = document.querySelector("#message");
+
+    function showEmpty() {
+      if (list.children.length) return say(message, "");
+      message.classList.remove("error");
+      message.replaceChildren(el("p", {}, "Nothing saved yet. Use ♡ on any item to save it for later. ",
+                                 el("a", { href: "/" }, "Start shopping")));
+    }
+
+    // Takes the card away at once, and puts it back if the server says no.
+    async function unsave(li, item) {
+      const next = li.nextSibling;
+      li.remove();
+      showEmpty();
+      if (await setSaved(item.id, false)) return true;
+      list.insertBefore(li, next);
+      showEmpty();
+      return false;
+    }
+
+    // Remove, with Undo saving it again in the same place.
+    async function remove(li, item) {
+      const next = li.nextSibling;
+      if (!(await unsave(li, item))) return;
+      toast(`Removed ${item.title} from saved.`, false, { label: "Undo", run: async () => {
+        if (!(await setSaved(item.id, true))) return;
+        list.insertBefore(li, next?.parentNode === list ? next : null);
+        showEmpty();
+      } });
+    }
+
+    function card(item) {
+      const soldOut = item.stock === 0;
+      const li = el("li", { className: soldOut ? "card sold-out" : "card" });
+      li.append(
+        el("a", { href: `/items/${item.id}`, className: "card-image", tabIndex: -1, "aria-hidden": "true" },
+           thumbnail(item.image)),
+        el("a", { href: `/items/${item.id}`, className: "title" }, item.title),
+        el("span", { className: "price" }, pounds(item.price)),
+        el("span", { className: "stock" },
+           soldOut ? "Sold out" : item.stock <= 5 ? `Only ${item.stock} left` : ""),
+        el("div", { className: "card-actions" },
+           el("button", { type: "button", className: "secondary", onclick: () => remove(li, item) }, "Remove"),
+           el("button", { type: "button", disabled: soldOut, onclick: async () => {
+             if (await unsave(li, item)) addToCart(item);
+           } }, "Move to cart")));
+      return li;
+    }
+
+    async function load() {
+      list.replaceChildren(...skeletons(3));
+      let reply;
+      try {
+        reply = await api("/users/me/wishlist", { auth: true });
+      } catch {
+        reply = null;
+      }
+      list.replaceChildren();
+      if (!reply || !reply.ok) {
+        return say(message, reply ? problemText(reply) : "Couldn't reach the shop.", true);
+      }
+      list.append(...reply.data.items.map(card));
+      showEmpty();
+    }
+
+    if (token()) load();
+    else goToLogin();
+  </script>
+</body>
+</html>
