@@ -50,3 +50,21 @@ CREATE TABLE order_lines (
 
 CREATE INDEX order_lines_order ON order_lines (order_id);
 CREATE INDEX order_lines_item ON order_lines (item_id);
+
+CREATE TABLE reviews (
+    id         INT PRIMARY KEY AUTOINCREMENT,
+    item_id    INT NOT NULL,
+    user_id    INT NOT NULL,
+    rating     INT NOT NULL,         -- 1 to 5
+    body       TEXT NOT NULL,
+    created_at INT NOT NULL,         -- Unix seconds
+    UNIQUE (item_id, user_id)
+);
+
+CREATE INDEX reviews_item ON reviews (item_id);
+
+CREATE TABLE review_votes (
+    review_id INT NOT NULL,
+    user_id   INT NOT NULL,
+    PRIMARY KEY (review_id, user_id)
+);

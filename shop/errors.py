@@ -94,3 +94,28 @@ class NotYourListing(ShopError):
 class InvalidImage(ShopError):
     status = 415
     title = "Invalid image"
+
+
+class InvalidReview(ShopError):
+    status = 400
+    title = "Invalid review"
+
+
+class NotABuyer(ShopError):
+    status = 403
+    title = "Not a buyer"
+
+
+class AlreadyReviewed(ShopError):
+    status = 409
+    title = "Already reviewed"
+
+
+class NoSuchReview(ShopError):
+    status = 404
+    title = "No such review"
+
+
+class OwnReview(ShopError):
+    status = 403
+    title = "Own review"

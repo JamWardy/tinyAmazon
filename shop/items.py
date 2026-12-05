@@ -1,17 +1,21 @@
-"""The item service: listings and their images.
+"""The item service: listings and their images, item pages and reviews.
 
 From tinyAmazon/: python -m tinyhttp --host 127.0.0.1 --port 8002 shop.items:app
 """
 
 import os
 import secrets
+import time
 
+import tinysqlclient
 from tinyweb import App, jsonify
+from tinyweb.response import Response
 from tinyweb.static import send_file
 
 from shop import common
-from shop.errors import (InvalidImage, InvalidListing, NoSuchItem,
-                         NotYourListing)
+from shop.errors import (AlreadyReviewed, InvalidImage, InvalidListing,
+                         InvalidReview, NoSuchItem, NoSuchReview, NotABuyer,
+                         NotYourListing, OwnReview)
 
 IMAGES = os.path.realpath(os.path.join(os.path.dirname(__file__), "images"))
 os.makedirs(IMAGES, exist_ok=True)
@@ -211,3 +215,102 @@ def image(request, name):
     # Each name is random and never reused, so a copy never goes stale.
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
+
+
+# Item pages and reviews
+
+@app.route("/items/<int:id>")
+def item_page(request, id):
+    cursor = db.cursor()
+    cursor.execute("SELECT * FROM items WHERE id = ?;", (id,))
+    row = cursor.fetchone()
+    if row is None:
+        raise NoSuchItem(f"There's no item {id}.")
+    item = with_images(cursor, item_json(row))
+    cursor.execute("SELECT rating FROM reviews WHERE item_id = ?;", (id,))
+    ratings = [rating for (rating,) in cursor.fetchall()]
+    # Worked out on each read, so there's no running total to drift.
+    item["rating"] = {"count": len(ratings),
+                      "average": (round(sum(ratings) / len(ratings), 1)
+                                  if ratings else None)}
+    response = jsonify(item)
+    # The page shows the stock left, so always ask again.
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/items/<int:id>/reviews")
+def reviews(request, id):
+    limit, cursor_id = common.page_args(request, 2**63 - 1)
+    cursor = db.cursor()
+    cursor.execute("SELECT id, user_id, rating, body, created_at FROM reviews "
+                   "WHERE item_id = ? AND id < ? ORDER BY id DESC LIMIT ?;",
+                   (id, cursor_id, limit))
+    rows = cursor.fetchall()
+    found = []
+    for review_id, user_id, rating, body, created_at in rows:
+        cursor.execute("SELECT COUNT(*) FROM review_votes "
+                       "WHERE review_id = ?;", (review_id,))
+        found.append({"id": review_id, "userId": user_id, "rating": rating,
+                      "body": body, "createdAt": created_at,
+                      "helpful": cursor.fetchone()[0]})
+    next_cursor = rows[-1][0] if len(rows) == limit else None
+    response = jsonify({"reviews": found, "nextCursor": next_cursor})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/reviews", methods=["POST"])
+def add_review(request):
+    """Body: {itemId, rating, body}. Only a buyer of the item, once."""
+    user_id = common.user_id(request)
+    body = common.json_object(request)
+    item_id, rating, text = (body.get("itemId"), body.get("rating"),
+                             body.get("body", ""))
+    if not common.whole_number(item_id):
+        raise InvalidReview("itemId must be an item's id.")
+    if not common.whole_number(rating) or not 1 <= rating <= 5:
+        raise InvalidReview("rating must be a whole number from 1 to 5.")
+    if not isinstance(text, str):
+        raise InvalidReview("body must be text.")
+
+    cursor = db.cursor()
+    cursor.execute("SELECT order_id FROM order_lines WHERE item_id = ?;",
+                   (item_id,))
+    orders_with_item = {order_id for (order_id,) in cursor.fetchall()}
+    cursor.execute("SELECT id FROM orders WHERE user_id = ? "
+                   "AND status = 'PAID';", (user_id,))
+    if not orders_with_item & {order_id for (order_id,) in cursor.fetchall()}:
+        raise NotABuyer(f"Only buyers of item {item_id} can review it.")
+    try:
+        cursor.execute("INSERT INTO reviews (item_id, user_id, rating, body, "
+                       "created_at) VALUES (?, ?, ?, ?, ?) "
+                       "RETURNING id, user_id, rating, body, created_at;",
+                       (item_id, user_id, rating, text, int(time.time())))
+    except tinysqlclient.IntegrityError as error:
+        if error.sqlstate == "23505":
+            raise AlreadyReviewed(f"You've already reviewed item {item_id}.")
+        raise
+    id, user_id, rating, text, created_at = cursor.fetchone()
+    return jsonify({"id": id, "userId": user_id, "rating": rating,
+                    "body": text, "createdAt": created_at, "helpful": 0}, 201)
+
+
+@app.route("/reviews/<int:id>/helpful", methods=["PUT"])
+def vote_helpful(request, id):
+    """One vote per user, so sending it again changes nothing."""
+    user_id = common.user_id(request)
+    cursor = db.cursor()
+    cursor.execute("SELECT user_id FROM reviews WHERE id = ?;", (id,))
+    row = cursor.fetchone()
+    if row is None:
+        raise NoSuchReview(f"There's no review {id}.")
+    if row[0] == user_id:
+        raise OwnReview("You can't vote for your own review.")
+    try:
+        cursor.execute("INSERT INTO review_votes (review_id, user_id) "
+                       "VALUES (?, ?);", (id, user_id))
+    except tinysqlclient.IntegrityError as error:
+        if error.sqlstate != "23505":
+            raise
+    return Response(b"", 204)
