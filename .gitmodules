@@ -30,3 +30,6 @@
 	path = tinygateway
 	url = https://github.com/JamWardy/tinygateway.git
 	branch = main
+[submodule "tinybrowser"]
+	path = tinybrowser
+	url = https://github.com/JamWardy/tinyBrowser.git
