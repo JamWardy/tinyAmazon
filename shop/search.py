@@ -25,7 +25,9 @@ def search(request):
                    "ORDER BY id LIMIT ?;",
                    (f"%{escape_like(term)}%", cursor_id, limit))
     rows = cursor.fetchall()
-    items = [{"id": id, "title": title, "price": price}
+    images = common.main_images(cursor, [row[0] for row in rows])
+    items = [{"id": id, "title": title, "price": price,
+              "image": images.get(id)}
              for id, title, price in rows]
     # A short page is the last; a full one may have more after it.
     next_cursor = rows[-1][0] if len(rows) == limit else None

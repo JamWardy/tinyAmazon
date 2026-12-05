@@ -13,6 +13,15 @@ CREATE TABLE items (
     stock       INT NOT NULL
 );
 
+CREATE TABLE item_images (
+    id       INT PRIMARY KEY AUTOINCREMENT,
+    item_id  INT NOT NULL,
+    position INT NOT NULL,           -- 0 is the main image
+    filename TEXT NOT NULL UNIQUE    -- in shop/images/
+);
+
+CREATE INDEX item_images_item ON item_images (item_id);
+
 CREATE TABLE orders (
     id              INT PRIMARY KEY AUTOINCREMENT,
     user_id         INT NOT NULL,

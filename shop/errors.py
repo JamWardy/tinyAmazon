@@ -89,3 +89,8 @@ class PaymentFailed(ShopError):
 class NotYourListing(ShopError):
     status = 403
     title = "Not your listing"
+
+
+class InvalidImage(ShopError):
+    status = 415
+    title = "Invalid image"

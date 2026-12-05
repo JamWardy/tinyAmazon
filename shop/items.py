@@ -1,13 +1,26 @@
-"""The item service: sellers' listings: create, edit and list them.
+"""The item service: listings and their images.
 
 From tinyAmazon/: python -m tinyhttp --host 127.0.0.1 --port 8002 shop.items:app
 """
 
+import os
+import secrets
+
 from tinyweb import App, jsonify
+from tinyweb.static import send_file
 
 from shop import common
-from shop.errors import InvalidListing, NoSuchItem, NotYourListing
+from shop.errors import (InvalidImage, InvalidListing, NoSuchItem,
+                         NotYourListing)
 
+IMAGES = os.path.realpath(os.path.join(os.path.dirname(__file__), "images"))
+os.makedirs(IMAGES, exist_ok=True)
+# tinyproxy's default client_max_body_size, so the two agree.
+MAX_IMAGE_BYTES = 1024 * 1024
+# The formats every browser shows, told apart by their first bytes, never
+# by the Content-Type the client claims.
+SIGNATURES = [(b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"),
+              (b"GIF87a", "gif"), (b"GIF89a", "gif")]
 EDITABLE = ("title", "description", "price", "stock")
 
 app = App(__name__, static_folder=None)
@@ -55,7 +68,7 @@ def edit_listing(request, id):
         cursor.execute(f"UPDATE items SET {sets} WHERE id = ?;",
                        (*fields.values(), id))
         cursor.execute("SELECT * FROM items WHERE id = ?;", (id,))
-        return jsonify(item_json(cursor.fetchone()))
+        return jsonify(with_images(cursor, item_json(cursor.fetchone())))
 
 
 def listing_fields(body):
@@ -108,7 +121,8 @@ def my_listings(request):
     rows = cursor.fetchall()
     # A short page is the last; a full one may have more after it.
     next_cursor = rows[-1][0] if len(rows) == limit else None
-    response = jsonify({"items": [item_json(row) for row in rows],
+    response = jsonify({"items": [with_images(cursor, item_json(row))
+                                  for row in rows],
                         "nextCursor": next_cursor})
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -118,3 +132,82 @@ def item_json(row):
     id, seller_id, title, description, price, stock = row
     return {"id": id, "sellerId": seller_id, "title": title,
             "description": description, "price": price, "stock": stock}
+
+
+def with_images(cursor, item):
+    """item with its images' URLs, the main one first."""
+    cursor.execute("SELECT filename FROM item_images WHERE item_id = ? "
+                   "ORDER BY position;", (item["id"],))
+    item["images"] = [common.image_url(name) for (name,) in cursor.fetchall()]
+    return item
+
+
+# Images
+
+@app.route("/listings/<int:id>/images", methods=["POST"])
+def add_image(request, id):
+    """The body is the image itself; it goes after the item's others."""
+    seller_id = common.user_id(request)
+    if len(request.body) > MAX_IMAGE_BYTES:
+        raise InvalidImage(f"Images must be at most {MAX_IMAGE_BYTES} bytes.")
+    extension = next((ext for signature, ext in SIGNATURES
+                      if request.body.startswith(signature)), None)
+    if request.body[:4] == b"RIFF" and request.body[8:12] == b"WEBP":
+        extension = "webp"
+    if extension is None:
+        raise InvalidImage("Send a JPEG, PNG, GIF or WebP image.")
+
+    filename = f"{secrets.token_hex(16)}.{extension}"
+    path = os.path.join(IMAGES, filename)
+    cursor = db.cursor()
+    with open(path, "wb") as file:
+        file.write(request.body)
+    try:
+        with db.transaction():
+            own_item(cursor, id, seller_id)
+            cursor.execute("SELECT MAX(position) FROM item_images "
+                           "WHERE item_id = ?;", (id,))
+            (last,) = cursor.fetchone()
+            cursor.execute("INSERT INTO item_images (item_id, position, "
+                           "filename) VALUES (?, ?, ?);",
+                           (id, 0 if last is None else last + 1, filename))
+            cursor.execute("SELECT * FROM items WHERE id = ?;", (id,))
+            item = with_images(cursor, item_json(cursor.fetchone()))
+    except BaseException:
+        os.remove(path)
+        raise
+    return jsonify(item, 201)
+
+
+@app.route("/listings/<int:id>/images", methods=["PUT"])
+def order_images(request, id):
+    """Body: {images}, the item's image URLs in their new order, the main
+    one first."""
+    seller_id = common.user_id(request)
+    urls = common.json_object(request).get("images")
+    if not (isinstance(urls, list) and all(isinstance(u, str) for u in urls)):
+        raise InvalidImage("images must be a list of the item's image URLs.")
+
+    cursor = db.cursor()
+    with db.transaction():
+        own_item(cursor, id, seller_id)
+        cursor.execute("SELECT id, filename FROM item_images "
+                       "WHERE item_id = ?;", (id,))
+        by_url = {common.image_url(name): image_id
+                  for image_id, name in cursor.fetchall()}
+        if sorted(urls) != sorted(by_url):
+            raise InvalidImage("images must list each of the item's images "
+                               "once.")
+        for position, url in enumerate(urls):
+            cursor.execute("UPDATE item_images SET position = ? WHERE id = ?;",
+                           (position, by_url[url]))
+        cursor.execute("SELECT * FROM items WHERE id = ?;", (id,))
+        return jsonify(with_images(cursor, item_json(cursor.fetchone())))
+
+
+@app.route("/images/<string:name>")
+def image(request, name):
+    response = send_file(request, IMAGES, name)
+    # Each name is random and never reused, so a copy never goes stale.
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response

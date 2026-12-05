@@ -115,3 +115,21 @@ def number_arg(request, name, default):
     if not (value.isascii() and value.isdigit()) or int(value) >= 2**63:
         raise InvalidPage(f"{name} must be a whole number, from 0 up.")
     return int(value)
+
+
+
+def image_url(filename):
+    return f"/images/{filename}"
+
+
+def main_images(cursor, item_ids):
+    """{item id: its main image's URL}, for the items that have one, in
+    one query over the ids' range."""
+    if not item_ids:
+        return {}
+    cursor.execute("SELECT item_id, filename FROM item_images "
+                   "WHERE position = 0 AND item_id >= ? AND item_id <= ?;",
+                   (min(item_ids), max(item_ids)))
+    wanted = set(item_ids)
+    return {item_id: image_url(filename)
+            for item_id, filename in cursor.fetchall() if item_id in wanted}

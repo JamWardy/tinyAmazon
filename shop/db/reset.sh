@@ -5,6 +5,8 @@ set -e
 cd "$(dirname "$0")"
 
 rm -rf primary.db replica.db
+# Uploaded images belong to the items just dropped.
+rm -rf ../images
 output=$(cat schema.sql seed.sql | ../../tinysql/tinysql primary.db)
 
 # The REPL prints errors to stdout and carries on, exiting 0.
