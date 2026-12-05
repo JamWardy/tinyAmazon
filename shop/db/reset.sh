@@ -4,12 +4,12 @@
 set -e
 cd "$(dirname "$0")"
 
-rm -f primary.db replica.db
+rm -rf primary.db replica.db
 output=$(cat schema.sql seed.sql | ../../tinysql/tinysql primary.db)
 
 # The REPL prints errors to stdout and carries on, exiting 0.
 if echo "$output" | grep 'Error:'; then
-    rm -f primary.db
+    rm -rf primary.db
     exit 1
 fi
 echo "Loaded primary.db"

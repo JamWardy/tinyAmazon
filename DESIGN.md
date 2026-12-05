@@ -556,10 +556,10 @@ All of this is one `POST /orders` request, which answers `201` with the
   waits on every connection at once, and the server runs one statement
   at a time, from whichever is ready, as Redis does. Services talk to
   it over a socket rather than linking TinySQL themselves: TinySQL
-  loads the whole database into memory and saves it back, so several
-  processes each holding a copy would overwrite each other's saves. One
-  server that owns the data is how Postgres and MySQL work. TinySQL
-  locks a database file while it has it open, so a second process,
+  keeps changed pages in its own buffer pool until it writes them, so
+  several processes each holding pages would overwrite each other's
+  writes. One server that owns the data is how Postgres and MySQL work.
+  TinySQL locks a database while it has it open, so a second process,
   such as a REPL, fails with "database is in use" rather than
   overwriting it, as Postgres's `postmaster.pid` stops a second server.
 - **TinySQL runs one transaction at a time**, as SQLite and VoltDB do,
