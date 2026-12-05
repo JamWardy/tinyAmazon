@@ -68,3 +68,10 @@ CREATE TABLE review_votes (
     user_id   INT NOT NULL,
     PRIMARY KEY (review_id, user_id)
 );
+
+CREATE TABLE wishlist (
+    user_id    INT NOT NULL,
+    item_id    INT NOT NULL,
+    created_at INT NOT NULL,         -- Unix seconds
+    PRIMARY KEY (user_id, item_id)
+);

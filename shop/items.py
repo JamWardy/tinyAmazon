@@ -1,4 +1,5 @@
-"""The item service: listings and their images, item pages and reviews.
+"""The item service: listings and their images, item pages, reviews, and
+each user's wishlist.
 
 From tinyAmazon/: python -m tinyhttp --host 127.0.0.1 --port 8002 shop.items:app
 """
@@ -313,4 +314,46 @@ def vote_helpful(request, id):
     except tinysqlclient.IntegrityError as error:
         if error.sqlstate != "23505":
             raise
+    return Response(b"", 204)
+
+
+# The wishlist
+
+@app.route("/users/me/wishlist")
+def wishlist(request):
+    user_id = common.user_id(request)
+    cursor = db.cursor()
+    # shortcut: not paged, as a wishlist is short; page it as
+    # /users/me/listings is if they grow.
+    cursor.execute("SELECT item_id FROM wishlist WHERE user_id = ? "
+                   "ORDER BY created_at DESC;", (user_id,))
+    ids = [item_id for (item_id,) in cursor.fetchall()]
+    found = common.item_summaries(cursor, ids)
+    response = jsonify({"items": [found[id] for id in ids if id in found]})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/users/me/wishlist/<int:item_id>", methods=["PUT"])
+def save_item(request, item_id):
+    user_id = common.user_id(request)
+    cursor = db.cursor()
+    cursor.execute("SELECT id FROM items WHERE id = ?;", (item_id,))
+    if cursor.fetchone() is None:
+        raise NoSuchItem(f"There's no item {item_id}.")
+    try:
+        cursor.execute("INSERT INTO wishlist (user_id, item_id, created_at) "
+                       "VALUES (?, ?, ?);",
+                       (user_id, item_id, int(time.time())))
+    except tinysqlclient.IntegrityError as error:
+        if error.sqlstate != "23505":
+            raise
+    return Response(b"", 204)
+
+
+@app.route("/users/me/wishlist/<int:item_id>", methods=["DELETE"])
+def unsave_item(request, item_id):
+    user_id = common.user_id(request)
+    db.cursor().execute("DELETE FROM wishlist WHERE user_id = ? "
+                        "AND item_id = ?;", (user_id, item_id))
     return Response(b"", 204)
