@@ -117,6 +117,10 @@ def number_arg(request, name, default):
     return int(value)
 
 
+# Prices stay below this so search can sort by price * 2**32 + id, one
+# INT, as TinySQL's ORDER BY takes one expression.
+MAX_PRICE = 2**31 - 1
+
 
 def image_url(filename):
     return f"/images/{filename}"

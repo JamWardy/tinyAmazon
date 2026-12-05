@@ -9,7 +9,7 @@ CREATE TABLE items (
     seller_id   INT NOT NULL,
     title       TEXT NOT NULL,
     description TEXT,                -- may be left out
-    price       INT NOT NULL,        -- pence
+    price       INT NOT NULL,        -- pence, below 2^31 so search can sort by price * 2^32 + id
     stock       INT NOT NULL
 );
 

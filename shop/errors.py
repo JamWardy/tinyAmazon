@@ -86,6 +86,11 @@ class PaymentFailed(ShopError):
     title = "Payment failed"
 
 
+class InvalidSearch(ShopError):
+    status = 400
+    title = "Invalid search"
+
+
 class NotYourListing(ShopError):
     status = 403
     title = "Not your listing"

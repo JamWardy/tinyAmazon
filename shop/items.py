@@ -91,9 +91,9 @@ def listing_fields(body):
         fields["description"] = description
     if "price" in body:
         price = body["price"]
-        if not common.whole_number(price):
-            raise InvalidListing("The price must be a whole number of "
-                                 "pence, from 0 up.")
+        if not common.whole_number(price) or price > common.MAX_PRICE:
+            raise InvalidListing(f"The price must be a whole number of "
+                                 f"pence, from 0 to {common.MAX_PRICE}.")
         fields["price"] = price
     if "stock" in body:
         if not common.whole_number(body["stock"]):
