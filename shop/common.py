@@ -133,3 +133,20 @@ def main_images(cursor, item_ids):
     wanted = set(item_ids)
     return {item_id: image_url(filename)
             for item_id, filename in cursor.fetchall() if item_id in wanted}
+
+
+def item_summaries(cursor, item_ids):
+    """{item id: {id, title, price, stock, image}} for the ids that exist;
+    one query each until TinySQL has JOIN."""
+    found = {}
+    for item_id in set(item_ids):
+        cursor.execute("SELECT id, title, price, stock FROM items "
+                       "WHERE id = ?;", (item_id,))
+        row = cursor.fetchone()
+        if row:
+            id, title, price, stock = row
+            found[id] = {"id": id, "title": title, "price": price,
+                         "stock": stock, "image": None}
+    for item_id, url in main_images(cursor, list(found)).items():
+        found[item_id]["image"] = url
+    return found
